@@ -11,7 +11,7 @@ name: Scheduled fixture refresh
 # Runs on GitHub's US-based runners where the keyless Yahoo endpoints are
 # reachable. The full verification suite (lint/typecheck/test/build) runs
 # AGAINST the refreshed fixtures before anything is pushed — the drift guards
-# and pipeline snapshot tests are the gate. Changes land as a pull request so
+# and pipeline snapshot tests are the gate. Changes land on a review branch so
 # a maintainer walks the review steps in docs/fixture_refresh.md; nothing is
 # committed to main automatically.
 #
@@ -45,7 +45,7 @@ permissions:
 
 jobs:
   refresh:
-    name: Refresh · Verify · Open PR
+    name: Refresh · Verify · Request review
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -117,7 +117,7 @@ jobs:
         if: steps.diff.outputs.changed == 'true'
         run: npm run release:smoke
 
-      - name: Open or update refresh PR
+      - name: Publish verified branch and request review
         if: steps.diff.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -152,14 +152,6 @@ jobs:
 
           Lint, typecheck, the full test suite, and a keyless production build **already passed against these fixtures** in the [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}). CI does not auto-trigger on token-created PRs — re-run it manually if you want the check mark.
 
-          Before merging, walk the review steps in \`docs/fixture_refresh.md\` (provenance, key set, coverage sanity, no synthetic leakage).
+          Before merging, walk the review steps in \`docs/fixture_refresh.md\` (provenance, key set, coverage sanity, no synthetic leakage)."
 
-          🤖 Generated with [Claude Code](https://claude.com/claude-code)"
-
-          if gh pr view "$BRANCH" --json state --jq .state 2>/dev/null | grep -q OPEN; then
-            gh pr edit "$BRANCH" --title "chore(fixtures): scheduled snapshot refresh ($DATE)" --body "$BODY"
-          else
-            gh pr create --base main --head "$BRANCH" \
-              --title "chore(fixtures): scheduled snapshot refresh ($DATE)" \
-              --body "$BODY"
-          fi
+          bash scripts/review-refresh.sh "$BRANCH" "chore(fixtures): scheduled snapshot refresh ($DATE)" "$BODY"

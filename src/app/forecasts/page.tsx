@@ -1,3 +1,4 @@
+import DelayedCloseNotice from "@/components/events/DelayedCloseNotice";
 import Link from "next/link";
 import { OriginChip, When, pct, tone } from "@/components/events/EventUI";
 import { Note, Panel, Stat } from "@/components/intel/ui";
@@ -5,7 +6,7 @@ import PageHeader from "@/components/layout/PageHeader";
 import { caseOfEvent } from "@/data/events";
 import { REGIMES, type CoverageStat } from "@/lib/events/evaluation";
 import { HORIZONS, INTERVAL_LEVEL, MODEL_HISTORY, MODEL_VERSION, SCORING_HISTORY, SCORING_VERSION } from "@/lib/events/forecast";
-import { EVALUATED_SYMBOLS, PLATFORM_AS_OF, evaluation, evaluationFamily, integrity, pooled, pricesThrough, scoredForecasts, type ScoredForecast } from "@/lib/events/view";
+import { EVALUATED_SYMBOLS, PLATFORM_AS_OF, SNAPSHOT, evaluation, evaluationFamily, integrity, pooled, pricesThrough, scoredForecasts, type ScoredForecast } from "@/lib/events/view";
 
 export const metadata = {
   title: "Forecast scorecard",
@@ -130,6 +131,7 @@ export default function ForecastScorecardPage() {
         subtitle={<>Only live forecasts were recorded before their outcomes. Backfilled examples are historical reconstructions. Pending counts reflect the <When iso={PLATFORM_AS_OF} /> snapshot. Latest closes cover US equities through {through.equity ?? "—"} and crypto through {through.crypto ?? "—"}.</>}
       />
 
+      <DelayedCloseNotice runLog={SNAPSHOT.runLog} />
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Stat label="Forecasts on the ledger" value={String(all.length)} hint={`${all.filter((f) => f.record.origin === "live").length} live · ${all.filter((f) => f.record.origin === "backfill").length} backfill`} />
         <Stat

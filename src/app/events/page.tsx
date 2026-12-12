@@ -1,3 +1,4 @@
+import DelayedCloseNotice from "@/components/events/DelayedCloseNotice";
 import { EditionLinks } from "@/components/events/EditionLinks";
 import Link from "next/link";
 import { ClaimCard, LifecycleChip, OriginChip, ThesisStatusChip, VerificationChip, When, pct, tone } from "@/components/events/EventUI";
@@ -98,6 +99,7 @@ export default function EventRadarPage() {
       />
 
       <EditionLinks />
+      <DelayedCloseNotice runLog={SNAPSHOT.runLog} />
       <section className="grid gap-4 lg:grid-cols-2">
         {RESEARCH_CASES.map((c) => (
           <Link key={c.id} href={`/events/${c.slug}/brief`} className="card card-hover block p-5">

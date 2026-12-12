@@ -350,3 +350,61 @@ describe("standalone release", () => {
     expect(result.stderr).not.toContain("local-only");
   });
 });
+
+describe("verified refresh review", () => {
+  function review(mode: string) {
+    const root = mkdtempSync(path.join(tmpdir(), "factorforge-review-"));
+    temporaryRoots.push(root);
+    const summary = path.join(root, "summary");
+    writeFileSync(summary, "");
+    writeFileSync(path.join(root, "gh"), `#!/bin/sh
+case "$2" in
+  list)
+    if [ "$MODE" = error ]; then exit 2; fi
+    if [ "$MODE" = existing ]; then echo 44; fi ;;
+  edit) echo "edited $3" ;;
+  create)
+    case "$MODE" in
+      allowed) echo "created" ;;
+      blocked) echo "pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)" >&2; exit 1 ;;
+      *) echo "unrelated error" >&2; exit 1 ;;
+    esac ;;
+  *) exit 3 ;;
+esac
+`, { mode: 0o755 });
+    writeFileSync(path.join(root, "git"), `#!/bin/sh
+case "$*" in
+  "rev-parse HEAD^") echo base-sha ;;
+  "rev-parse HEAD") echo verified-sha ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    const result = spawnSync("bash", ["scripts/review-refresh.sh", branch, "Refresh", "Checks passed"], {
+      encoding: "utf8",
+      env: {
+        PATH: root + path.delimiter + process.env.PATH, MODE: mode, NODE_ENV: "test",
+        GITHUB_SERVER_URL: "https://example.org", GITHUB_REPOSITORY: "owner/repo", GITHUB_STEP_SUMMARY: summary,
+      },
+    });
+    return { ...result, summary: readFileSync(summary, "utf8") };
+  }
+
+  it("opens a new PR or updates the existing one", () => {
+    expect(review("allowed")).toMatchObject({ status: 0, stdout: "created\n", summary: "" });
+    expect(review("existing")).toMatchObject({ status: 0, stdout: "edited 44\n", summary: "" });
+  });
+
+  it("reports the exact verified diff for manual review when PR creation is disabled", () => {
+    const result = review("blocked");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("::warning::");
+    expect(result.summary).toContain("https://example.org/owner/repo/compare/base-sha...verified-sha");
+    expect(result.summary).toContain("compare/main..." + branch + "?expand=1");
+    expect(result.summary).toContain("Checks passed");
+  });
+
+  it("propagates lookup failures and unrelated creation errors", () => {
+    expect(review("error")).toMatchObject({ status: 2, summary: "" });
+    expect(review("unexpected")).toMatchObject({ status: 1, summary: "", stderr: "unrelated error\n" });
+  });
+});

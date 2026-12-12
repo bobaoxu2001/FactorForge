@@ -50,7 +50,7 @@ export const SNAPSHOT = manifestFixture as {
   missingRequired: string[];
   counts: Record<string, number>;
   providers: Record<string, string>;
-  runLog: Array<{ symbol: string; step: string; status: string; error?: string; last?: string | null; rows?: number; missingCloses?: number }>;
+  runLog: Array<{ symbol: string; step: string; status: string; error?: string; last?: string | null; rows?: number; missingCloses?: number; publicationDelayed?: boolean }>;
 };
 
 /** The platform's "now": when the market snapshot was built. */
