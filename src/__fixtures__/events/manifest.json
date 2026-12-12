@@ -1,5 +1,5 @@
 {
- "builtAt": "2026-11-08T08:38:29.753Z",
+ "builtAt": "2026-12-12T03:46:37.148Z",
  "builder": "scripts/build-event-snapshot.mjs",
  "range": "3y",
  "providers": {
@@ -13,7 +13,7 @@
   "pricesFailed": 0,
   "fundamentalsOk": 28
  },
- "status": "ok",
+ "status": "partial",
  "missingRequired": [],
  "runLog": [
   {
@@ -21,8 +21,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -30,8 +30,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -39,8 +39,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -48,8 +48,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -57,8 +57,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -66,8 +66,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -75,62 +75,67 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
    "symbol": "BTC-USD",
    "step": "prices",
    "status": "ok",
-   "rows": 1096,
-   "first": "2023-11-08",
-   "last": "2026-11-07",
-   "missingCloses": 0
+   "rows": 1095,
+   "first": "2023-12-12",
+   "last": "2026-12-10",
+   "missingCloses": 1,
+   "publicationDelayed": true
   },
   {
    "symbol": "ETH-USD",
    "step": "prices",
    "status": "ok",
-   "rows": 1096,
-   "first": "2023-11-08",
-   "last": "2026-11-07",
-   "missingCloses": 0
+   "rows": 1095,
+   "first": "2023-12-12",
+   "last": "2026-12-10",
+   "missingCloses": 1,
+   "publicationDelayed": true
   },
   {
    "symbol": "BNB-USD",
    "step": "prices",
    "status": "ok",
-   "rows": 1096,
-   "first": "2023-11-08",
-   "last": "2026-11-07",
-   "missingCloses": 0
+   "rows": 1095,
+   "first": "2023-12-12",
+   "last": "2026-12-10",
+   "missingCloses": 1,
+   "publicationDelayed": true
   },
   {
    "symbol": "XRP-USD",
    "step": "prices",
    "status": "ok",
-   "rows": 1096,
-   "first": "2023-11-08",
-   "last": "2026-11-07",
-   "missingCloses": 0
+   "rows": 1095,
+   "first": "2023-12-12",
+   "last": "2026-12-10",
+   "missingCloses": 1,
+   "publicationDelayed": true
   },
   {
    "symbol": "SOL-USD",
    "step": "prices",
    "status": "ok",
-   "rows": 1096,
-   "first": "2023-11-08",
-   "last": "2026-11-07",
-   "missingCloses": 0
+   "rows": 1095,
+   "first": "2023-12-12",
+   "last": "2026-12-10",
+   "missingCloses": 1,
+   "publicationDelayed": true
   },
   {
    "symbol": "COIN",
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -138,8 +143,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -147,17 +152,17 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
    "symbol": "CRCL",
    "step": "prices",
    "status": "ok",
-   "rows": 359,
+   "rows": 383,
    "first": "2025-06-05",
-   "last": "2026-11-06",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -165,8 +170,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -174,8 +179,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -183,8 +188,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -192,8 +197,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -201,8 +206,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -210,8 +215,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -219,8 +224,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -228,8 +233,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -237,8 +242,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -246,8 +251,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -255,8 +260,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -264,8 +269,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -273,8 +278,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -282,8 +287,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -291,17 +296,17 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
    "symbol": "CRWV",
    "step": "prices",
    "status": "ok",
-   "rows": 406,
+   "rows": 430,
    "first": "2025-03-28",
-   "last": "2026-11-06",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -309,8 +314,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -318,8 +323,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -327,17 +332,17 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
    "symbol": "GEV",
    "step": "prices",
    "status": "ok",
-   "rows": 657,
+   "rows": 681,
    "first": "2024-03-27",
-   "last": "2026-11-06",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -345,8 +350,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -354,8 +359,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -363,8 +368,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
@@ -372,8 +377,8 @@
    "step": "prices",
    "status": "ok",
    "rows": 753,
-   "first": "2023-11-07",
-   "last": "2026-11-06",
+   "first": "2023-12-12",
+   "last": "2026-12-11",
    "missingCloses": 0
   },
   {
