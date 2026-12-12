@@ -16,9 +16,9 @@ describe("company quant lens benchmark comparison", () => {
       const result = runStrategyOnMarket(definition, toHistoricalPriceResult(stock), toHistoricalPriceResult(benchmark));
       const first = result.equityCurve[0];
       const last = result.equityCurve.at(-1)!;
-      const expectedExcess = last.equity / first.equity - last.benchmarkEquity / first.benchmarkEquity;
+      const expectedExcess = last.equity / first.equity - last.benchmarkEquity! / first.benchmarkEquity!;
       expect(run.excessReturn).toBeCloseTo(expectedExcess, 10);
-      expect(run.excessReturn).not.toBeCloseTo(run.benchmarkReturn, 3);
+      expect(run.excessReturn).not.toBeCloseTo(run.benchmarkReturn!, 3);
     }
     expect(lens.period.start).toBe(toHistoricalPriceResult(stock).prices[0].date);
     expect(lens.period.end).toBe(stock.rows.at(-1)![0]);

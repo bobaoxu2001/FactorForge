@@ -1,3 +1,4 @@
+import { PriceCoverage } from "@/components/research/MarketRegimeBanner";
 import type { Metadata } from "next";
 import { BrainCircuit, Database, LineChart, Network, Target } from "lucide-react";
 import StatusBadge from "@/components/badges/StatusBadge";
@@ -62,6 +63,8 @@ export default async function FactorsPage() {
           </>
         }
       />
+
+      <PriceCoverage report={marketStress} />
 
       <PlainEnglish>
         A <Term term="factor">factor</Term> is just a recurring trait that helps explain why stocks move — like

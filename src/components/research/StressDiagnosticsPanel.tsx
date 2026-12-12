@@ -71,8 +71,8 @@ export default function StressDiagnosticsPanel({
           <RiskMetric label="Current drawdown" value={pct(d.currentDrawdown)} negative={d.currentDrawdown < 0} />
           <RiskMetric label="Downside volatility" value={pct(d.downsideVolatility).replace("+", "")} />
           <RiskMetric label="Worst 5-day" value={pct(d.worstFiveDay)} negative />
-          <RiskMetric label="Benchmark-rel. DD" value={pct(d.benchmarkRelativeDrawdown)} negative={d.benchmarkRelativeDrawdown < 0} />
-          <RiskMetric label="Recent vs benchmark" value={pct(d.recentReturnVsBenchmark)} negative={d.recentReturnVsBenchmark < 0} positive={d.recentReturnVsBenchmark > 0} />
+          <RiskMetric label="Benchmark-rel. DD" value={pct(d.benchmarkRelativeDrawdown)} negative={d.benchmarkRelativeDrawdown !== null && d.benchmarkRelativeDrawdown < 0} />
+          <RiskMetric label="Recent vs benchmark" value={pct(d.recentReturnVsBenchmark)} negative={d.recentReturnVsBenchmark !== null && d.recentReturnVsBenchmark < 0} positive={d.recentReturnVsBenchmark !== null && d.recentReturnVsBenchmark > 0} />
           <RiskMetric label="Days underwater" value={d.daysUnderwater === 0 ? "At highs" : `${d.daysUnderwater}d`} />
           <RiskMetric label="Stop-loss triggers" value={String(d.stopLossTriggers)} />
         </div>

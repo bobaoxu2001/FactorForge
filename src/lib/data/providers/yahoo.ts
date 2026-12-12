@@ -1,4 +1,5 @@
 import type { HistoricalPriceResult, MarketPrice, PriceRange } from "@/types/market";
+import { normalizeDailyBars, utcSession } from "./dailyBars";
 
 interface YahooChartResponse {
   chart?: {
@@ -33,6 +34,7 @@ function providerTimeoutMs(): number {
 export async function fetchYahooHistoricalPrices(
   symbol: string,
   range: PriceRange,
+  signal?: AbortSignal,
 ): Promise<HistoricalPriceResult> {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
     symbol,
@@ -42,10 +44,11 @@ export async function fetchYahooHistoricalPrices(
   // data. The composite layer owns the fallback decision so it can try the next
   // real-data tier (Polygon, Alpha Vantage) before giving up.
   const timeoutMs = providerTimeoutMs();
+  const timeout = timeoutMs > 0 && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(timeoutMs) : undefined;
   const response = await fetch(url, {
     headers: { "user-agent": "ai-stock-platform/0.1 research-mvp" },
     next: { revalidate: 60 * 60 },
-    signal: timeoutMs > 0 && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(timeoutMs) : undefined,
+    signal: signal && timeout ? AbortSignal.any([signal, timeout]) : signal ?? timeout,
   });
 
   if (!response.ok) {
@@ -62,8 +65,12 @@ export async function fetchYahooHistoricalPrices(
     throw new Error(payload.chart?.error?.description ?? "Yahoo Finance returned empty data");
   }
 
-  const prices = timestamps
+  // Do not splice unadjusted closes into an adjusted series across a split.
+  const hasAdjustments = adjustedCloses.some((value) => isFiniteNumber(value) && value > 0);
+  const rows = timestamps
     .map<MarketPrice | null>((timestamp, index) => {
+      const date = utcSession(timestamp * 1000);
+      if (!date) return null;
       const open = quote.open?.[index];
       const high = quote.high?.[index];
       const low = quote.low?.[index];
@@ -79,10 +86,11 @@ export async function fetchYahooHistoricalPrices(
       ) {
         return null;
       }
-      const hasAdjustedClose = isFiniteNumber(adjustedClose) && close > 0;
+      const hasAdjustedClose = isFiniteNumber(adjustedClose) && adjustedClose > 0 && close > 0;
+      if (hasAdjustments && !hasAdjustedClose) return null;
       const adjustmentRatio = hasAdjustedClose ? adjustedClose / close : 1;
       return {
-        date: new Date(timestamp * 1000).toISOString().slice(0, 10),
+        date,
         open: Number((open * adjustmentRatio).toFixed(4)),
         high: Number((high * adjustmentRatio).toFixed(4)),
         low: Number((low * adjustmentRatio).toFixed(4)),
@@ -92,8 +100,8 @@ export async function fetchYahooHistoricalPrices(
         adjustmentRatio,
         volume,
       };
-    })
-    .filter((price): price is MarketPrice => price !== null);
+    });
+  const prices = normalizeDailyBars(rows);
 
   if (prices.length < 40) {
     throw new Error("Yahoo Finance returned insufficient daily bars");

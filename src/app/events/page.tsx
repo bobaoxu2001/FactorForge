@@ -1,8 +1,10 @@
+import { EditionLinks } from "@/components/events/EditionLinks";
 import Link from "next/link";
 import { ClaimCard, LifecycleChip, OriginChip, ThesisStatusChip, VerificationChip, When, pct, tone } from "@/components/events/EventUI";
 import { Note, Panel } from "@/components/intel/ui";
 import PageHeader from "@/components/layout/PageHeader";
 import { ALL_SOURCES, caseOfEvent } from "@/data/events";
+import { canTestWindow } from "@/lib/events/market";
 import { EVENT_CATEGORIES } from "@/lib/events/categories";
 import { PLATFORM_AS_OF, RESEARCH_CASES, SNAPSHOT, eventViews, integrity, pricesThrough, scoredForecasts, thesisViews, windowView } from "@/lib/events/view";
 
@@ -27,15 +29,16 @@ export default function EventRadarPage() {
     if (!c) return null;
     const views = c.windows.filter((w) => w.eventId === eventId).map((w) => windowView(c, w.id)).filter((v) => v !== null);
     const studies = views.flatMap((v) => v.studies);
-    const sig = studies.filter((s) => s.benchmark && s.windows[0]?.significant).sort((a, b) => Math.abs(b.windows[0].abnormal!) - Math.abs(a.windows[0].abnormal!));
+    const tested = studies.filter((s) => s.benchmark && canTestWindow(s.windows[0]));
+    const sig = tested.filter((s) => s.windows[0].significant).sort((a, b) => Math.abs(b.windows[0].abnormal!) - Math.abs(a.windows[0].abnormal!));
     // Benchmarks themselves (no benchmark of their own) carry the broad market's move.
     const market = studies.filter((s) => !s.benchmark && s.windows[0]?.significant).sort((a, b) => Math.abs(b.windows[0].raw!) - Math.abs(a.windows[0].raw!))[0] ?? null;
     // The same stocks against the equal-weight S&P 500, which the AI names do not dominate.
     const ew = views
       .flatMap((v) => Object.values(v.equalWeight))
-      .filter((s) => studies.some((x) => x.symbol === s.symbol && x.benchmark) && s.windows[0]?.significant)
+      .filter((s) => tested.some((x) => x.symbol === s.symbol) && s.windows[0]?.significant)
       .sort((a, b) => Math.abs(b.windows[0].abnormal!) - Math.abs(a.windows[0].abnormal!));
-    return { measured: studies.length, top: sig[0] ?? null, count: sig.length, market, ewTop: ew[0] ?? null, ewCount: ew.length };
+    return { measured: tested.length, top: sig[0] ?? null, count: sig.length, market, ewTop: ew[0] ?? null, ewCount: ew.length };
   };
 
   type Headline = ReturnType<typeof headline>;
@@ -54,17 +57,17 @@ export default function EventRadarPage() {
           <span className={`num font-semibold ${tone(h.market.windows[0].raw)}`}>{pct(h.market.windows[0].raw)}</span>
           <span className="text-ink-soft"> on {h.market.day0}</span>
           <div className="text-[11.5px] text-ink-soft">No stock moved beyond its own benchmark ({h.measured} measured)</div>
-          {h.ewTop && (
-            <div className="text-[11.5px] text-ink-muted">
-              Against the equal-weight S&amp;P 500, {h.ewCount} did, led by {h.ewTop.symbol}{" "}
-              <span className={`num font-medium ${tone(h.ewTop.windows[0].abnormal)}`}>{pct(h.ewTop.windows[0].abnormal)}</span>
-            </div>
-          )}
         </>
       ) : h && h.measured ? (
-        <span className="text-ink-muted">None beyond noise ({h.measured} measured)</span>
+        <span className="text-ink-muted">None beyond noise against their own benchmarks ({h.measured} tested)</span>
       ) : (
         <span className="text-ink-soft">Not measured</span>
+      )}
+      {h?.ewTop && (
+        <div className="text-[11.5px] text-ink-muted">
+          Against the equal-weight S&amp;P 500, {h.ewCount} moved beyond noise, led by {h.ewTop.symbol}{" "}
+          <span className={`num font-medium ${tone(h.ewTop.windows[0].abnormal)}`}>{pct(h.ewTop.windows[0].abnormal)}</span>
+        </div>
       )}
     </>
   );
@@ -91,9 +94,10 @@ export default function EventRadarPage() {
       <PageHeader
         eyebrow="Event intelligence"
         title="Event radar"
-        subtitle="Events that could change an investment thesis, ranked by date. Each one shows how well it is sourced as of today, where it is in its legal or operational life, and what markets measurably did, so a loud headline and a verified fact never look alike."
+        subtitle={<>Read the December updates first. The earlier case studies and their event windows use the research snapshot from <When iso={PLATFORM_AS_OF} />.</>}
       />
 
+      <EditionLinks />
       <section className="grid gap-4 lg:grid-cols-2">
         {RESEARCH_CASES.map((c) => (
           <Link key={c.id} href={`/events/${c.slug}/brief`} className="card card-hover block p-5">

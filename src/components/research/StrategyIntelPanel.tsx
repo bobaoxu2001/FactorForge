@@ -1,6 +1,6 @@
 import { ArrowUpRight, FlaskConical, Gauge } from "lucide-react";
 import type { StrategyIntel, Tilt } from "@/lib/quant/strategyIntel";
-import { pct, num } from "@/lib/utils/format";
+import { pct, num, signedText } from "@/lib/utils/format";
 
 const GATE_STYLE: Record<StrategyIntel["researchGate"]["kind"], string> = {
   observe: "border-emerald-600/35 bg-emerald-500/12 text-emerald-700",
@@ -107,7 +107,7 @@ export default function StrategyIntelPanel({ intel }: { intel: StrategyIntel }) 
               </div>
               <div className="stat-tile !p-3">
                 <div className="text-[9.5px] font-semibold text-ink-soft">Selection / timing</div>
-                <div className={`num mt-1 text-[14px] font-semibold ${dec.selectionComponent >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{pct(dec.selectionComponent)}</div>
+                <div className={`num mt-1 text-[14px] font-semibold ${signedText(dec.selectionComponent)}`}>{pct(dec.selectionComponent)}</div>
               </div>
             </div>
           </div>

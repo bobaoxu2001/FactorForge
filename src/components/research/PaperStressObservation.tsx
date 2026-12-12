@@ -3,7 +3,7 @@ import type { PaperStressObservation as PaperStressData } from "@/lib/quant/mark
 import StressBadge from "@/components/badges/StressBadge";
 import StatusBadge from "@/components/badges/StatusBadge";
 import { stressToneCard, stressToneText } from "./stressStyles";
-import { pct, usd } from "@/lib/utils/format";
+import { pct, usd, signedText } from "@/lib/utils/format";
 
 export interface PaperStressRow {
   id: string;
@@ -13,7 +13,7 @@ export interface PaperStressRow {
   stressStatusBadge: string;
   todayReturn: number;
   currentDrawdown: number;
-  benchmarkRelative: number;
+  benchmarkRelative: number | null;
   note: string;
 }
 
@@ -42,8 +42,8 @@ export default function PaperStressObservation({
           <div className="section-label">Stress Observation</div>
           <h2 className="mt-1 text-[20px] font-semibold text-ink">Paper Observation During Market Stress</h2>
           <p className="mt-2 max-w-3xl text-[13px] leading-relaxed text-ink-muted">
-            How radar-admitted strategies behave through the current regime. Simulated observation only — no live order execution
-            and no orders routed.
+            Returns compare each simulated strategy’s last two available equity values. End dates can differ
+            across strategies. The dollar change sums the backtest equity changes across these strategies.
           </p>
         </div>
         <div className={`rounded-md border px-3 py-2 text-right ${stressToneCard[data.riskState]}`}>
@@ -54,9 +54,13 @@ export default function PaperStressObservation({
 
       <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
         <StressStat label="Active observed" value={String(data.activeCount)} />
-        <StressStat label="Today simulated P&L" value={usd(data.todaySimulatedPnl)} tone={data.todaySimulatedPnl >= 0 ? "up" : "down"} />
-        <StressStat label="Worst current DD" value={pct(data.currentDrawdown)} tone={data.currentDrawdown < 0 ? "down" : "flat"} />
-        <StressStat label="Benchmark-rel. DD" value={pct(data.benchmarkRelative)} tone={data.benchmarkRelative < 0 ? "down" : "up"} />
+        <StressStat
+          label="Last-bar backtest P&L"
+          value={data.todaySimulatedPnl === null ? "—" : usd(data.todaySimulatedPnl)}
+          tone={data.todaySimulatedPnl === null ? "flat" : data.todaySimulatedPnl >= 0 ? "up" : "down"}
+        />
+        <StressStat label="Worst last-bar DD" value={pct(data.currentDrawdown)} tone={data.currentDrawdown < 0 ? "down" : "flat"} />
+        <StressStat label="Benchmark-rel. DD" value={pct(data.benchmarkRelative)} tone={data.benchmarkRelative === null ? "flat" : data.benchmarkRelative < 0 ? "down" : "up"} />
       </div>
 
       {/* Selloff timeline. */}
@@ -86,8 +90,8 @@ export default function PaperStressObservation({
                 <th className="px-4 py-3 text-left">Strategy</th>
                 <th className="px-4 py-3 text-left">State</th>
                 <th className="px-4 py-3 text-left">Stress</th>
-                <th className="px-4 py-3 text-right">Today P&L</th>
-                <th className="px-4 py-3 text-right">Current DD</th>
+                <th className="px-4 py-3 text-right">Last-bar return</th>
+                <th className="px-4 py-3 text-right">Last-bar DD</th>
                 <th className="px-4 py-3 text-right">Bench-rel DD</th>
                 <th className="px-4 py-3 text-left">Note</th>
               </tr>
@@ -103,7 +107,7 @@ export default function PaperStressObservation({
                   <td className="px-4 py-3"><StressBadge label={row.stressStatusBadge} /></td>
                   <td className={`num px-4 py-3 text-right ${row.todayReturn >= 0 ? "text-emerald-700" : "text-rose-700"}`}>{pct(row.todayReturn)}</td>
                   <td className={`num px-4 py-3 text-right ${row.currentDrawdown < 0 ? "text-rose-700" : "text-ink"}`}>{pct(row.currentDrawdown)}</td>
-                  <td className={`num px-4 py-3 text-right ${row.benchmarkRelative < 0 ? "text-rose-700" : "text-emerald-700"}`}>{pct(row.benchmarkRelative)}</td>
+                  <td className={`num px-4 py-3 text-right ${signedText(row.benchmarkRelative)}`}>{pct(row.benchmarkRelative)}</td>
                   <td className="max-w-[260px] px-4 py-3 text-ink-muted">{row.note}</td>
                 </tr>
               ))}

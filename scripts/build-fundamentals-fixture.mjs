@@ -17,7 +17,7 @@
  * Run:
  *   node scripts/build-fundamentals-fixture.mjs
  */
-import { writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
 // Yahoo geo-blocks some endpoints by IP; honor the shell's proxy settings the
@@ -88,15 +88,24 @@ async function fetchFundamentals(symbol, { cookie, crumb }) {
 }
 
 async function main() {
+  const target = path.join(process.cwd(), "src", "__fixtures__", "fundamentals-snapshot.json");
+  let prior = {};
+  try {
+    prior = JSON.parse(await readFile(target, "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
   const session = await getCrumb();
   const out = {};
   for (const symbol of STOCK_SYMBOLS) {
     process.stdout.write(`${symbol}... `);
-    out[symbol] = await fetchFundamentals(symbol, session);
+    const fields = await fetchFundamentals(symbol, session);
+    if (!Object.values(fields).some(Number.isFinite)) throw new Error(`${symbol}: quoteSummary contains no numeric fields`);
+    if (fields.asOf < prior[symbol]?.asOf) throw new Error(`${symbol}: fundamentals date moved backwards`);
+    out[symbol] = fields;
     process.stdout.write("ok\n");
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  const target = path.join(process.cwd(), "src", "__fixtures__", "fundamentals-snapshot.json");
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target, `${JSON.stringify(out, null, 2)}\n`);
   console.log(`\nWrote ${STOCK_SYMBOLS.length} symbols to ${target}`);

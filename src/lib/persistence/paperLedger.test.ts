@@ -10,6 +10,7 @@ vi.mock("./db", () => ({
   getDb: () => state.db,
 }));
 
+import { SNAPSHOT_PROVIDER } from "@/lib/data/marketData";
 import { syncPaperLedgerPositions } from "./paperLedger";
 
 function installSchema(db: Database.Database) {
@@ -149,5 +150,52 @@ describe("paper ledger persistence", () => {
     expect(second.returnPct).toBeCloseTo(0.10);
     expect(second.unrealizedPnl).toBeCloseTo(2_000);
     expect(second.daysLive).toBe(3);
+  });
+
+  const options = { allocatedCapital: 20_000, nowMs: Date.parse("2026-06-05T12:00:00Z") };
+  const sync = (rows: Record<string, HistoricalPriceResult>) => syncPaperLedgerPositions([candidate()], 1, rows, options)["desk-test-AAPL"];
+  const readAll = () => state.db!.prepare("SELECT * FROM paper_ledger_positions").all();
+
+  it("keeps the previous mark and metadata when a subsequent refresh is older, synthetic, missing or archived", () => {
+    sync(prices(100, "2026-06-01"));
+    sync(prices(110, "2026-06-04"));
+    const before = readAll();
+    const next = prices(200, "2026-06-05").AAPL;
+    for (const rows of [
+      prices(50, "2026-06-02"), {},
+      { AAPL: { ...next, isFallback: true } },
+      { AAPL: { ...next, provider: SNAPSHOT_PROVIDER } },
+      prices(0, "2026-06-05"),
+    ]) {
+      expect(sync(rows)).toMatchObject({ source: "persistent", entryPrice: 100, currentDate: "2026-06-04", currentPrice: 110, unrealizedPnl: 2000 });
+      expect(readAll()).toEqual(before);
+    }
+    expect(sync(prices(120, "2026-06-05")).currentPrice).toBe(120);
+  });
+
+  it("keeps plausible but stale, archived and synthetic prices out of the persistent ledger", () => {
+    const row = prices(110, "2026-06-05").AAPL;
+    for (const rows of [
+      prices(99, "2026-05-20"),
+      { AAPL: { ...row, isFallback: true } },
+      { AAPL: { ...row, provider: SNAPSHOT_PROVIDER } },
+      { AAPL: { ...row, quality: { ...row.quality, stale: true } } },
+    ]) expect(sync(rows).source).toBe("ephemeral");
+    expect(readAll()).toEqual([]);
+  });
+
+  it("does not invent a current price from signals, invalid bars or the clock", () => {
+    for (const rows of [{}, prices(NaN, "2026-06-05"), prices(0, "2026-06-05"), prices(100, "2026-06-06"), prices(100, "2026-02-30")]) {
+      expect(sync(rows)).toBeUndefined();
+    }
+    expect(readAll()).toEqual([]);
+  });
+
+  it("leaves a previously synthetic row untouched and out of the verified sample", () => {
+    sync(prices(100, "2026-06-01"));
+    state.db!.exec("UPDATE paper_ledger_positions SET is_fallback = 1");
+    const before = readAll();
+    expect(sync(prices(110, "2026-06-05"))).toMatchObject({ source: "ephemeral", returnPct: 0 });
+    expect(readAll()).toEqual(before);
   });
 });

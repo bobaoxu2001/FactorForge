@@ -38,14 +38,13 @@ export default function SymbolSwitcher({
       <div className="mt-4 flex flex-wrap gap-2">
         {options.map((option) => {
           const isActive = option.symbol === selected;
-          const href = option.isBest
-            ? `/strategies/${strategyId}`
-            : `/strategies/${strategyId}?symbol=${option.symbol}`;
+          const href = `/strategies/${strategyId}?symbol=${option.symbol}`;
           return (
             <Link
               key={option.symbol}
               href={href}
               scroll={false}
+              prefetch={false}
               aria-current={isActive ? "true" : undefined}
               className={[
                 "group flex min-w-[112px] flex-col rounded-md border px-3 py-2 transition-colors",

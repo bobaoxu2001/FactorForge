@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BacktestResult, EquityPoint } from "@/types/backtest";
 import type { HistoricalPriceResult } from "@/types/market";
+import { calculateMetrics } from "./metrics";
 import { chooseWeights, runPortfolioBacktest, __testing } from "./portfolio";
 
 function dates(n: number): string[] {
@@ -99,6 +100,16 @@ function makeBenchmark(days: number, growth: number): HistoricalPriceResult {
 }
 
 describe("portfolio engine", () => {
+  it("keeps the portfolio when its benchmark starts late and suppresses full-period excess", () => {
+    const benchmark = makeBenchmark(60, 0.1);
+    benchmark.prices = benchmark.prices.slice(2);
+    const { curve, metrics } = runPortfolioBacktest([{ result: makeResult("AAPL", "test", 0.15, 60), weight: 1 }], benchmark);
+    expect(curve.slice(0, 3).map((p) => p.benchmarkEquity)).toEqual([null, null, 100_000]);
+    expect(metrics.benchmarkReturn).toBeNull();
+    expect(metrics.excessReturn).toBeNull();
+    expect(metrics.tradingDays).toBe(60);
+  });
+
   it("computes pearson correlation of 1 for identical return series", () => {
     expect(__testing.pearson([0.01, 0.02, -0.01, 0.03], [0.01, 0.02, -0.01, 0.03])).toBeCloseTo(1, 6);
   });
@@ -155,4 +166,15 @@ describe("portfolio engine", () => {
     expect(legs[0].weight).toBeCloseTo(0.5);
     expect(legs[1].weight).toBeCloseTo(0.5);
   });
+});
+
+it("uses the strategy annualization and sample Sharpe for a one-leg portfolio", () => {
+  const result = makeResult("AAPL", "test", 0.2, 60);
+  const expected = calculateMetrics(result.equityCurve, [], null);
+  const { metrics, legs } = runPortfolioBacktest([{ result, weight: 1 }], makeBenchmark(60, 0));
+  expect(metrics.sharpe).toBeCloseTo(expected.sharpe, 9);
+  expect(metrics.volatility).toBeCloseTo(expected.volatility, 9);
+  expect(metrics.annualizedReturn).toBeCloseTo(expected.annualizedReturn, 9);
+  expect(legs[0].legSharpe).toBeCloseTo(expected.sharpe, 9);
+  expect(legs[0].legAnnualizedReturn).toBeCloseTo(expected.annualizedReturn, 9);
 });

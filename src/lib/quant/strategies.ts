@@ -29,6 +29,7 @@ export function buildSignalPlans(definition: StrategyDefinition, prices: MarketP
   const volume20 = volumeMovingAverage(prices, 20);
   const vol20 = realizedVolatility(closes, 20);
   const vol60 = realizedVolatility(closes, 60);
+  const momentum = percentChange(closes, 60);
 
   return prices.map((price, index) => {
     if (index < 200 && definition.id !== "lowvol-rotation-proxy") return { buy: false, reason: "warmup" };
@@ -81,7 +82,7 @@ export function buildSignalPlans(definition: StrategyDefinition, prices: MarketP
       };
     }
 
-    const momentum60 = percentChange(closes, 60)[index];
+    const momentum60 = momentum[index];
     const lowVol = vol60[index] !== null && (vol60[index] ?? 1) < 0.32;
     return {
       buy: Boolean(momentum60 !== null && momentum60 > 0 && lowVol && index % 21 === 0),
@@ -94,7 +95,7 @@ export function buildSignalPlans(definition: StrategyDefinition, prices: MarketP
 export function runStrategyOnMarket(
   definition: StrategyDefinition,
   market: HistoricalPriceResult,
-  benchmark: HistoricalPriceResult,
+  benchmark: HistoricalPriceResult | null,
 ): BacktestResult {
   return runLongOnlyBacktest(definition, market, benchmark, buildSignalPlans(definition, market.prices));
 }
@@ -102,7 +103,7 @@ export function runStrategyOnMarket(
 export function runStrategyOnMarketCached(
   definition: StrategyDefinition,
   market: HistoricalPriceResult,
-  benchmark: HistoricalPriceResult,
+  benchmark: HistoricalPriceResult | null,
 ): BacktestResult {
   const { cacheKey, fingerprint } = buildBacktestCacheKey({
     strategyId: definition.id,
@@ -110,7 +111,7 @@ export function runStrategyOnMarketCached(
     benchmark,
   });
   const cached = readBacktestFromCache(cacheKey);
-  if (cached) return cached;
+  if (cached) return { ...cached, dataStatus: { ...cached.dataStatus, updatedAt: market.updatedAt } };
   const result = runStrategyOnMarket(definition, market, benchmark);
   writeBacktestToCache(cacheKey, fingerprint, result);
   return result;
@@ -135,7 +136,7 @@ export function chooseBenchmark(
   symbolOrType: string,
   pricesBySymbol: Record<string, HistoricalPriceResult>,
   options: { strategyType?: StrategyDefinition["type"]; selfSymbol?: string } = {},
-): HistoricalPriceResult {
+): HistoricalPriceResult | null {
   const { strategyType, selfSymbol } = options;
   const tryGet = (sym: string) => (sym !== selfSymbol ? pricesBySymbol[sym] : null);
 
@@ -164,8 +165,7 @@ export function chooseBenchmark(
   const firstAvailable = Object.values(pricesBySymbol).find(
     (result) => result.prices.length > 0 && result.symbol !== selfSymbol,
   );
-  if (!firstAvailable) throw new Error("No benchmark data available");
-  return firstAvailable;
+  return firstAvailable ?? null;
 }
 
 /**
@@ -186,19 +186,19 @@ function buildEqualWeightBasket(
   );
   if (constituents.length < 3) return null;
 
-  // Calendar intersection
-  const calendars = constituents.map((c) => c.prices.map((p) => p.date));
-  const calendar = calendars[0].filter((date) =>
-    calendars.slice(1).every((other) => other.includes(date)),
-  );
-  if (calendar.length < 60) return null;
-
   const closesBySymbol: Record<string, Map<string, number>> = {};
   constituents.forEach((c) => {
     const map = new Map<string, number>();
     c.prices.forEach((p) => map.set(p.date, p.close));
     closesBySymbol[c.symbol] = map;
   });
+
+  // Reuse the per-symbol price maps for the calendar intersection. Searching
+  // the full price array per date made every rotation benchmark quadratic.
+  const calendar = constituents[0].prices
+    .map((bar) => bar.date)
+    .filter((date) => constituents.every((c) => closesBySymbol[c.symbol].has(date)));
+  if (calendar.length < 60) return null;
 
   // Track first close per symbol so we equal-weight in return space.
   const firstByDate: Record<string, number | null> = {};
@@ -227,18 +227,19 @@ function buildEqualWeightBasket(
   });
 
   const generatedAt = new Date().toISOString();
+  const isFallback = constituents.some((component) => component.isFallback);
   return {
     symbol: "EW-BASKET",
     range: constituents[0].range,
     prices,
     provider: "synthetic equal-weight basket",
-    isFallback: false,
-    status: "ok",
+    isFallback,
+    status: isFallback ? "fallback" : "ok",
     message: `Equal-weight basket of ${constituents.length} non-ETF symbols`,
     updatedAt: generatedAt,
     quality: {
       adjusted: constituents.every((c) => c.quality.adjusted),
-      source: "yahoo",
+      source: isFallback ? "fallback" : constituents[0].quality.source,
       fetchedAt: generatedAt,
       rows: prices.length,
       firstDate: prices[0]?.date ?? null,

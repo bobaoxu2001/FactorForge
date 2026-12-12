@@ -27,12 +27,11 @@ interface LlmNarrative {
 }
 
 const explanationCache = new Map<string, StrategyExplanation>();
-// Keyed by strategy + symbol + last-signal date; bounded so it can't grow
-// without limit over a long-lived process.
+// Only reuse a memo when its inputs match, including revised market and benchmark returns.
 const EXPLANATION_CACHE_MAX = 256;
 
 export async function generateStrategyExplanation(result: BacktestResult): Promise<StrategyExplanation> {
-  const cacheKey = buildCacheKey(result);
+  const cacheKey = buildPrompt(result);
   const cached = explanationCache.get(cacheKey);
   if (cached) return cached;
 
@@ -56,7 +55,7 @@ export async function generateStrategyExplanation(result: BacktestResult): Promi
       },
       {
         role: "user",
-        content: buildPrompt(result),
+        content: cacheKey,
       },
     ],
     temperature: 0.35,
@@ -71,21 +70,12 @@ export async function generateStrategyExplanation(result: BacktestResult): Promi
   return explanation;
 }
 
-function buildCacheKey(result: BacktestResult): string {
-  return [
-    result.strategyId,
-    result.symbol,
-    result.metrics.lastSignalDate ?? "no-signal",
-    result.metrics.tradeCount,
-    result.dataStatus.isFallback ? "fallback" : "real",
-  ].join("::");
-}
-
 function buildPrompt(result: BacktestResult): string {
   const { metrics, dataStatus, riskFlags } = result;
   const payload = {
     strategy: { id: result.strategyId, name: result.strategyName, type: result.type, description: result.description },
     symbol: result.symbol,
+    benchmarkSymbol: result.benchmarkSymbol,
     dataStatus: {
       provider: dataStatus.provider,
       isFallback: dataStatus.isFallback,

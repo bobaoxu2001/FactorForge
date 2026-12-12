@@ -1,13 +1,18 @@
 import Link from "next/link";
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
+import type { Metadata } from "next";
 import SampleActions from "@/components/intel/SampleActions";
 import sampleExport from "@/data/research/sample-export.json";
-import { getResearchProject } from "@/lib/intel/project";
-import { buildWritingSample, sampleExportMatches } from "@/lib/intel/writingSample";
+import { getResearchProject, PROJECT_CONFIGS } from "@/lib/intel/project";
+import { buildWritingSample, formatSampleCitation, sampleExportMatches } from "@/lib/intel/writingSample";
+import { SITE_URL } from "@/lib/config/site";
 
 export const revalidate = 3600;
-export const metadata = { title: "One-page research sample" };
+export async function generateMetadata({ params }: { params: Promise<{ projectId: string }> }): Promise<Metadata> {
+  const project = PROJECT_CONFIGS[(await params).projectId];
+  return project ? { title: `${project.title} · One-page research brief`, description: project.subtitle } : {};
+}
 
 function CitedSampleText({ text, parts, references = [] }: { text: string; parts?: Array<{ text: string; references: number[] }>; references?: number[] }) {
   return <>{(parts ?? [{ text, references }]).map((part, index) => <Fragment key={index}>{part.text}{part.references.length > 0 && <span className="text-[12px] text-accent"> {part.references.map((number) => <a key={number} href={`#sample-source-${number}`}>[{number}]</a>)}</span>}</Fragment>)}</>;
@@ -25,7 +30,10 @@ export default async function WritingSamplePage({ params: paramsPromise }: { par
       <h1 className="mt-4 text-[30px] font-semibold leading-tight text-ink">{sample.title}</h1>
       <p className="mt-2 text-[13px] text-ink-muted">Public-source research sample · Primary fieldwork proposed · edition {sample.researchVersion}</p>
       <p className="mt-4 border-l-[3px] border-accent pl-3 font-serif text-[22px] leading-snug text-ink">{sample.conclusion}</p>
-      <div className="writing-sample-actions mt-4 flex flex-wrap items-center gap-4"><SampleActions downloadHref={downloadHref} /><Link href={`/research/${sample.projectId}/memo`} className="text-[13px] font-medium text-accent hover:underline">Full research memo →</Link></div>
+      <div className="writing-sample-actions mt-4 flex flex-wrap items-center gap-4">
+        <SampleActions key={sample.researchVersion} downloadHref={downloadHref} citation={formatSampleCitation(sample, SITE_URL)} />
+        <Link href={`/research/${sample.projectId}/memo`} className="text-[13px] font-medium text-accent hover:underline">Full research memo →</Link>
+      </div>
       <div className="mt-6 grid gap-5 lg:grid-cols-3">
         {sample.observations.map((observation) => <section key={observation.label} className="border-t border-line pt-3">
           <h3 className="text-[13px] font-semibold text-accent">{observation.label}</h3>

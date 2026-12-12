@@ -37,6 +37,18 @@ describe("note analysis", () => {
     expect(c.some((x) => x.hypothesisId === "H1" && x.theme === "volume")).toBe(true);
     expect(c.some((x) => x.hypothesisId === "H2")).toBe(true);
   });
+  it("keeps the directions of separate lines of interview notes independent", () => {
+    const analysis = analyzeNotes("Volumes down 6%\nPrices up 2%");
+    expect(analysis.themes.find((t) => t.theme === "volume")?.direction).toBe("down");
+    expect(analysis.themes.find((t) => t.theme === "pricing")?.direction).toBe("up");
+  });
+  it("requires two directional observations before reporting agreement", () => {
+    const compare = (texts: string[]) => crossSourceAgreement(texts.map((text, i) => ({ id: String(i), label: String(i), analysis: analyzeNotes(text) })))[0].agreement;
+    expect(compare(["Loads stable", "Loads flat"])).toBe("inconclusive");
+    expect(compare(["Loads up", "Loads flat"])).toBe("inconclusive");
+    expect(compare(["Loads up", "Loads higher"])).toBe("agree");
+    expect(compare(["Loads up", "Loads down", "Loads unclear"])).toBe("disagree");
+  });
   it("compares sources and marks disagreement", () => {
     const b = analyzeNotes("Loads are up and volumes are improving.");
     const rows = crossSourceAgreement([

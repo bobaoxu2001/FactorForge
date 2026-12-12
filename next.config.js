@@ -48,6 +48,9 @@ const nextConfig = {
   // watchlists) silently degrades to "unavailable". Keep it external so the
   // real require() resolves the prebuilt binary.
   serverExternalPackages: ["better-sqlite3"],
+  // The runtime opens its own database. Local accounts, watchlists and WAL pages
+  // must not enter the traced dependencies of a deployment.
+  outputFileTracingExcludes: { "**": [".cache/factorforge.db*"] },
   outputFileTracingRoot: __dirname,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

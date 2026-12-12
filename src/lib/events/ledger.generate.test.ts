@@ -42,8 +42,10 @@ function directionGate(cutoff: string): Map<string, boolean> {
   const raw = symbols.flatMap((symbol) => {
     const asset = series(symbol);
     if (!asset) return [];
-    const bench = series(benchmarkOf(symbol));
-    return HORIZONS.map((h: Horizon) => summarize(symbol, h, walkForward(asset, bench, bench ?? asset, h, 5, cutoff)));
+    const benchmark = benchmarkOf(symbol);
+    const bench = series(benchmark);
+    const regimeSource = benchmark === null ? asset : bench;
+    return HORIZONS.map((h: Horizon) => summarize(symbol, h, walkForward(asset, bench, regimeSource, h, 5, cutoff)));
   });
   const gate = new Map(applyFamily(raw).map((s) => [`${s.instrument}:${s.horizon}`, s.directionValidated]));
   gateCache.set(cutoff, gate);

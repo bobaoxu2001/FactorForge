@@ -1,8 +1,9 @@
+import { alignBenchmarkEquity, benchmarkReturnBetween } from "./benchmarkAlignment";
 import type { BacktestResult } from "@/types/backtest";
 import type { HistoricalPriceResult } from "@/types/market";
 import type { RadarCandidate } from "@/types/strategy";
 import { pct } from "@/lib/utils/format";
-import { dailyReturns, maxDrawdownFromSeries } from "./indicators";
+import { equityPerformance } from "./metrics";
 
 /**
  * "Since May" Model Portfolio Performance.
@@ -25,8 +26,6 @@ import { dailyReturns, maxDrawdownFromSeries } from "./indicators";
  * live data and the committed fixture rather than the wall clock.
  */
 
-const ANNUALIZATION = 252;
-const VOL_EPSILON = 1e-12;
 const BASE_INDEX = 100;
 const DEFAULT_MAX_STRATEGIES = 5;
 /** Below this many trading days, an annualized figure is too noisy to trust. */
@@ -90,9 +89,9 @@ export interface ModelPortfolioPerformance {
   /** Symbol of the primary benchmark used for excess return (SPY preferred). */
   primaryBenchmarkSymbol: string | null;
   /** Total return of the primary benchmark over the same window. */
-  benchmarkReturn: number;
+  benchmarkReturn: number | null;
   /** Model portfolio total return minus the primary benchmark return. */
-  excessReturn: number;
+  excessReturn: number | null;
   strategyCount: number;
   constituents: ModelPortfolioConstituent[];
   equityCurve: ModelPortfolioCurvePoint[];
@@ -168,34 +167,28 @@ export function buildModelPortfolioPerformance(input: ModelPortfolioInput): Mode
   });
 
   const values = equityCurve.map((point) => point.value);
-  const totalReturn = values[values.length - 1] / values[0] - 1;
-  const maxDrawdown = maxDrawdownFromSeries(values);
+  const { metrics: { totalReturn, annualizedReturn, maxDrawdown, sharpe }, returns } = equityPerformance(values);
   const currentDrawdown = currentDrawdownFromSeries(values);
-  const returns = dailyReturns(values);
-  const sharpe = sharpeFromReturns(returns);
   const tradingDays = masterCalendar.length;
-  const years = Math.max(tradingDays / ANNUALIZATION, 1 / ANNUALIZATION);
-  const annualizedReturn = (1 + totalReturn) ** (1 / years) - 1;
   const winRate = returns.length > 0 ? returns.filter((value) => value > 0).length / returns.length : null;
 
-  const spyIndexer = benchmarkIndexer(spy, startDate);
-  const qqqIndexer = benchmarkIndexer(qqq, startDate);
-
-  const benchmarkCurve: ModelPortfolioBenchmarkPoint[] = masterCalendar.map((date) => ({
+  const spyEquity = alignBenchmarkEquity(masterCalendar, spy?.prices ?? [], BASE_INDEX);
+  const qqqEquity = alignBenchmarkEquity(masterCalendar, qqq?.prices ?? [], BASE_INDEX);
+  const benchmarkCurve: ModelPortfolioBenchmarkPoint[] = masterCalendar.map((date, i) => ({
     date,
-    spy: indexedValue(spyIndexer, date),
-    qqq: indexedValue(qqqIndexer, date),
+    spy: spyEquity[i],
+    qqq: qqqEquity[i],
   }));
 
   const benchmarks: ModelPortfolioBenchmark[] = [];
-  const spyReturn = benchmarkReturnOver(spyIndexer, endDate);
-  const qqqReturn = benchmarkReturnOver(qqqIndexer, endDate);
+  const spyReturn = benchmarkReturnBetween(spyEquity[0], spyEquity[spyEquity.length - 1]);
+  const qqqReturn = benchmarkReturnBetween(qqqEquity[0], qqqEquity[qqqEquity.length - 1]);
   if (spyReturn !== null) benchmarks.push({ symbol: "SPY", totalReturn: spyReturn });
   if (qqqReturn !== null) benchmarks.push({ symbol: "QQQ", totalReturn: qqqReturn });
 
   const primary = benchmarks[0] ?? null;
-  const benchmarkReturn = primary?.totalReturn ?? 0;
-  const excessReturn = primary ? totalReturn - primary.totalReturn : 0;
+  const benchmarkReturn = primary?.totalReturn ?? null;
+  const excessReturn = primary ? totalReturn - primary.totalReturn : null;
 
   const constituents: ModelPortfolioConstituent[] = strategySeries.map((series) => {
     const anchor = series.map.get(startDate);
@@ -354,58 +347,6 @@ function buildMasterCalendar(dateLists: string[][], start: string): string[] {
     .sort();
 }
 
-interface BenchmarkIndexer {
-  map: Map<string, number>;
-  anchor: number;
-  prices: HistoricalPriceResult["prices"];
-}
-
-function benchmarkIndexer(series: HistoricalPriceResult | null, startDate: string): BenchmarkIndexer | null {
-  if (!series) return null;
-  const map = new Map<string, number>();
-  for (const price of series.prices) map.set(price.date, price.close);
-  let anchor = map.get(startDate);
-  if (anchor === undefined) {
-    const onOrAfter = series.prices.find((price) => price.date >= startDate);
-    anchor = onOrAfter?.close;
-  }
-  if (anchor === undefined || anchor === 0) return null;
-  return { map, anchor, prices: series.prices };
-}
-
-function indexedValue(indexer: BenchmarkIndexer | null, date: string): number | null {
-  if (!indexer) return null;
-  const close = indexer.map.get(date);
-  if (close === undefined) return null;
-  return (close / indexer.anchor) * BASE_INDEX;
-}
-
-function benchmarkReturnOver(indexer: BenchmarkIndexer | null, endDate: string): number | null {
-  if (!indexer) return null;
-  const endClose = closeOnOrBefore(indexer.prices, endDate);
-  if (endClose === null) return null;
-  return endClose / indexer.anchor - 1;
-}
-
-/** Last close at or before `date`. Assumes `prices` is sorted ascending by date. */
-function closeOnOrBefore(prices: HistoricalPriceResult["prices"], date: string): number | null {
-  let close: number | null = null;
-  for (const price of prices) {
-    if (price.date <= date) close = price.close;
-    else break;
-  }
-  return close;
-}
-
-function sharpeFromReturns(returns: number[]): number {
-  if (returns.length < 2) return 0;
-  const mean = returns.reduce((sum, value) => sum + value, 0) / returns.length;
-  const variance = returns.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (returns.length - 1);
-  const dailyVol = Math.sqrt(variance);
-  if (dailyVol < VOL_EPSILON) return 0;
-  return (mean / dailyVol) * Math.sqrt(ANNUALIZATION);
-}
-
 function currentDrawdownFromSeries(values: number[]): number {
   if (values.length === 0) return 0;
   const peak = Math.max(...values);
@@ -429,7 +370,7 @@ function buildNotes(input: {
   ];
   if (input.startAdjusted) {
     notes.push(
-      `May 1 (${input.requestedStartDate}) was not a trading day; the start was rolled forward to the first available session, ${input.startDate}.`,
+      `May 1 (${input.requestedStartDate}) had no shared observation. The start was rolled forward to the first common session, ${input.startDate}.`,
     );
   }
   if (input.tradingDays < SHORT_WINDOW_DAYS) {
@@ -468,8 +409,8 @@ function emptyPerformance(
     winRate: null,
     benchmarks: [],
     primaryBenchmarkSymbol: null,
-    benchmarkReturn: 0,
-    excessReturn: 0,
+    benchmarkReturn: null,
+    excessReturn: null,
     strategyCount: 0,
     constituents: [],
     equityCurve: [],

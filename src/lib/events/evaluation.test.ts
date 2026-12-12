@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { applyFamily, binomialTail, effectiveSampleSize, pooledCoverage, summarize, walkForward, wilson, type WalkForwardSummary } from "./evaluation";
+import { applyFamily, binomialTail, effectiveSampleSize, pooledCoverage, regimeByDate, summarize, walkForward, wilson, type WalkForwardSummary } from "./evaluation";
 import { HORIZONS, MODEL_VERSION } from "./forecast";
 import type { PriceSeries } from "./market";
 import { evaluationFamily, pooled, scoredForecasts, series } from "./view";
@@ -96,6 +96,43 @@ describe("directional skill", () => {
 });
 
 describe("interval calibration", () => {
+  it("classifies the first eligible close using 250 prior volatilities and only prices through that close", () => {
+    const returns = Array.from({ length: 270 }, (_, i) => (i % 2 ? 1 : -1) * (i + 1) / 100_000);
+    const prefix = synthetic("BENCH", returns);
+    const regimes = regimeByDate(prefix);
+    expect([...regimes]).toEqual([[prefix.dates[270], "stressed"]]);
+
+    const extended = synthetic("BENCH", [...returns, -0.05, 0.05]);
+    expect(regimeByDate(extended).get(prefix.dates[270])).toBe("stressed");
+  });
+
+  it("retains forecasts from warm-up, missing benchmark dates and absent feeds in the overall denominator", () => {
+    const random = lcg(7);
+    const returns = Array.from({ length: 280 }, () => (random() - 0.5) * 0.02);
+    const asset = synthetic("ASSET", returns);
+    const bench = synthetic("BENCH", returns);
+    const missingDate = asset.dates[275];
+    const gapIndex = bench.dates.indexOf(missingDate);
+    bench.dates.splice(gapIndex, 1);
+    bench.adj.splice(gapIndex, 1);
+    bench.volume.splice(gapIndex, 1);
+
+    const samples = walkForward(asset, null, bench, 1);
+    const summary = summarize("ASSET", 1, samples);
+    expect(samples.map((s) => s.origin)).toEqual([260, 265, 270, 275].map((i) => asset.dates[i]));
+    expect(summary.byRegime.unclassified.n).toBe(3);
+    expect(summary.regimeByOrigin[missingDate]).toBe("unclassified");
+    expect(summary.regimeByOrigin[asset.dates[270]]).toBe(regimeByDate(bench).get(asset.dates[270]));
+
+    const noFeed = summarize("NO-FEED", 1, walkForward(asset, null, null, 1));
+    expect(noFeed.byRegime.unclassified.n).toBe(4);
+    expect(noFeed.coverageStat).toEqual(summary.coverageStat);
+    const pool = pooledCoverage(1, [summary, noFeed]);
+    expect(pool.byRegime.unclassified.n).toBe(7);
+    expect(Object.values(pool.byRegime).reduce((n, stat) => n + stat.n, 0)).toBe(pool.overall.n);
+    expect(Object.values(pool.byRegime).reduce((n, stat) => n + stat.hits, 0)).toBe(pool.overall.hits);
+  });
+
   it("flags a range that is too narrow and one that is too wide", () => {
     const u = lcg(3);
     const calm = Array.from({ length: 700 }, () => (u() - 0.5) * 0.004);

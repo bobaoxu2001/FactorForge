@@ -2,9 +2,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { HistoricalPriceResult } from "@/types/market";
-import { buildResearchDatasetFromPrices, type ResearchDataset } from "./research";
+import { buildResearchDatasetFromPrices, runStrategyAcrossSymbols, type ResearchDataset } from "./research";
 import { effectiveBets } from "./quant/signalConcentration";
 import { MAX_OBSERVATION_SLOTS } from "./quant/paperTrading";
+import { STRATEGY_CATALOG } from "@/data/strategyCatalog";
 import { DEFAULT_SYMBOLS } from "@/data/watchlist";
 
 const FIXTURE_PATH = path.join(process.cwd(), "src", "__fixtures__", "yahoo-snapshot.json");
@@ -27,6 +28,15 @@ describe("research pipeline snapshot (real Yahoo data)", () => {
     dataset = await buildResearchDatasetFromPrices(fixture);
   }, 60_000);
 
+  it("runs a lone watchlist symbol without manufacturing a benchmark or discarding its history", () => {
+    const [run] = runStrategyAcrossSymbols(STRATEGY_CATALOG[0], { AAPL: fixture.AAPL });
+    expect(run.symbol).toBe("AAPL");
+    expect(run.result.equityCurve).toHaveLength(fixture.AAPL.prices.length);
+    expect(run.result.equityCurve.every((point) => point.benchmarkEquity === null)).toBe(true);
+    expect(run.result.metrics).toMatchObject({ benchmarkReturn: null, excessReturn: null });
+    expect(Number.isFinite(run.result.metrics.totalReturn)).toBe(true);
+  });
+
   it("loads the fixture with the full universe of adjusted real-data series", () => {
     const symbols = Object.keys(fixture);
     // The committed fixture must cover exactly the configured universe — no more,
@@ -41,6 +51,20 @@ describe("research pipeline snapshot (real Yahoo data)", () => {
     // a snapshot with zero adjusted series would point at a normalization bug.
     const anyAdjusted = symbols.some((sym) => fixture[sym].quality.adjusted);
     expect(anyAdjusted).toBe(true);
+  });
+
+  it("exposes each ticker under all strategies, including non-showcase runs, without a second copy of full curves", () => {
+    const summaries = dataset.strategySummaries;
+    expect(summaries).toHaveLength(DEFAULT_SYMBOLS.length * STRATEGY_CATALOG.length);
+    for (const symbol of DEFAULT_SYMBOLS) {
+      expect(summaries.filter((row) => row.symbol === symbol).map((row) => row.strategyId))
+        .toEqual(STRATEGY_CATALOG.map((rule) => rule.id));
+    }
+    const rule = STRATEGY_CATALOG[0];
+    for (const { symbol, result } of runStrategyAcrossSymbols(rule, fixture)) {
+      expect(summaries.find((row) => row.symbol === symbol && row.strategyId === rule.id))
+        .toEqual({ strategyId: rule.id, strategyName: rule.name, symbol, metrics: result.metrics });
+    }
   });
 
   it("runs the entire research pipeline end-to-end against the fixture", () => {

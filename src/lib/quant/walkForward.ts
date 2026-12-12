@@ -1,7 +1,6 @@
 import type { BacktestResult, EquityPoint, Trade } from "@/types/backtest";
-import { dailyReturns, maxDrawdownFromSeries } from "./indicators";
-
-const TRADING_DAYS = 252;
+import { benchmarkReturnBetween } from "./benchmarkAlignment";
+import { equityPerformance } from "./metrics";
 
 export interface WindowMetrics {
   startDate: string;
@@ -9,13 +8,13 @@ export interface WindowMetrics {
   bars: number;
   totalReturn: number;
   annualizedReturn: number;
-  benchmarkReturn: number;
-  excessReturn: number;
+  benchmarkReturn: number | null;
+  excessReturn: number | null;
   sharpe: number;
   volatility: number;
   maxDrawdown: number;
   tradeCount: number;
-  winRate: number;
+  winRate: number | null;
 }
 
 export interface WalkForwardSplit {
@@ -26,7 +25,7 @@ export interface WalkForwardSplit {
     sharpe: number;
     annualizedReturn: number;
     maxDrawdown: number;
-    winRate: number;
+    winRate: number | null;
   };
   /** Verdict heuristic on whether the strategy generalized to unseen data. */
   verdict: "robust" | "mild degradation" | "severe degradation" | "insufficient sample";
@@ -45,36 +44,17 @@ export function evaluateWalkForward(
   result: BacktestResult,
   config: WalkForwardConfig = {},
 ): WalkForwardSplit | null {
-  const { equityCurve, trades } = result;
+  const { equityCurve } = result;
   if (equityCurve.length < 60) return null;
 
   const splitRatio = config.splitRatio ?? 0.7;
   const splitIdx = pickSplitIndex(equityCurve, config.splitDate, splitRatio);
   if (splitIdx < 20 || splitIdx >= equityCurve.length - 20) return null;
 
-  const inWindow = equityCurve.slice(0, splitIdx + 1);
-  const outWindow = equityCurve.slice(splitIdx);
-  const splitDate = equityCurve[splitIdx].date;
-  const inTrades = trades.filter((trade) => trade.entryDate <= splitDate);
-  const outTrades = trades.filter((trade) => trade.entryDate > splitDate);
-
-  const inSample = summarizeWindow(inWindow, inTrades);
-  const outOfSample = summarizeWindow(outWindow, outTrades);
-
-  const degradation = {
-    sharpe: outOfSample.sharpe - inSample.sharpe,
-    annualizedReturn: outOfSample.annualizedReturn - inSample.annualizedReturn,
-    maxDrawdown: outOfSample.maxDrawdown - inSample.maxDrawdown,
-    winRate: outOfSample.winRate - inSample.winRate,
-  };
-
   return {
-    inSample,
-    outOfSample,
-    degradation,
-    verdict: classify(inSample, outOfSample, degradation),
-    splitDate,
-    splitRatio: splitRatio,
+    ...evaluateWindows(result, splitIdx, equityCurve.length - 1),
+    splitDate: equityCurve[splitIdx].date,
+    splitRatio: splitIdx / (equityCurve.length - 1),
   };
 }
 
@@ -92,7 +72,7 @@ export interface RollingWalkForwardReport {
   /** Share of usable windows whose OOS total return is positive. */
   oosPositiveShare: number;
   /** Share of usable windows whose OOS return beats the benchmark. */
-  oosBeatBenchmarkShare: number;
+  oosBeatBenchmarkShare: number | null;
   avgOosSharpe: number;
   /** Population std-dev of OOS Sharpe across windows — lower = steadier. */
   oosSharpeStd: number;
@@ -126,7 +106,8 @@ export function evaluateRollingWalkForward(
   result: BacktestResult,
   config: RollingWalkForwardConfig = {},
 ): RollingWalkForwardReport | null {
-  const { equityCurve, trades } = result;
+  const { equityCurve } = result;
+  if (!Number.isFinite(config.windows ?? 4) || !Number.isFinite(config.burnInRatio ?? 0.4)) return null;
   const windowCount = Math.max(2, Math.floor(config.windows ?? 4));
   const burnInRatio = Math.min(Math.max(config.burnInRatio ?? 0.4, 0.2), 0.6);
 
@@ -140,30 +121,7 @@ export function evaluateRollingWalkForward(
   for (let i = 0; i < windowCount; i += 1) {
     const oosStart = burnIn + i * oosBars;
     const oosEnd = i === windowCount - 1 ? equityCurve.length - 1 : oosStart + oosBars;
-    const splitDate = equityCurve[oosStart].date;
-    const endDate = equityCurve[oosEnd].date;
-
-    const inWindow = equityCurve.slice(0, oosStart + 1);
-    const outWindow = equityCurve.slice(oosStart, oosEnd + 1);
-    const inTrades = trades.filter((trade) => trade.entryDate <= splitDate);
-    const outTrades = trades.filter((trade) => trade.entryDate > splitDate && trade.entryDate <= endDate);
-
-    const inSample = summarizeWindow(inWindow, inTrades);
-    const outOfSample = summarizeWindow(outWindow, outTrades);
-    const degradation = {
-      sharpe: outOfSample.sharpe - inSample.sharpe,
-      annualizedReturn: outOfSample.annualizedReturn - inSample.annualizedReturn,
-      maxDrawdown: outOfSample.maxDrawdown - inSample.maxDrawdown,
-      winRate: outOfSample.winRate - inSample.winRate,
-    };
-
-    windows.push({
-      index: i + 1,
-      inSample,
-      outOfSample,
-      degradation,
-      verdict: classify(inSample, outOfSample, degradation),
-    });
+    windows.push({ index: i + 1, ...evaluateWindows(result, oosStart, oosEnd) });
   }
 
   const usable = windows.filter((window) => window.verdict !== "insufficient sample");
@@ -171,7 +129,7 @@ export function evaluateRollingWalkForward(
     return {
       windows,
       oosPositiveShare: 0,
-      oosBeatBenchmarkShare: 0,
+      oosBeatBenchmarkShare: null,
       avgOosSharpe: 0,
       oosSharpeStd: 0,
       worstOosDrawdown: 0,
@@ -185,7 +143,9 @@ export function evaluateRollingWalkForward(
   const sharpeVariance =
     oosSharpes.reduce((sum, value) => sum + (value - avgOosSharpe) ** 2, 0) / usable.length;
   const oosPositiveShare = usable.filter((window) => window.outOfSample.totalReturn > 0).length / usable.length;
-  const oosBeatBenchmarkShare = usable.filter((window) => window.outOfSample.excessReturn > 0).length / usable.length;
+  const excessReturns = usable.map(({ outOfSample }) => outOfSample.excessReturn).filter((r) => r !== null);
+  const oosBeatBenchmarkShare = excessReturns.length
+    ? excessReturns.filter((r) => r > 0).length / excessReturns.length : null;
   const worstOosDrawdown = Math.min(...usable.map((window) => window.outOfSample.maxDrawdown));
   const severeCount = usable.filter((window) => window.verdict === "severe degradation").length;
   const healthyCount = usable.filter(
@@ -216,62 +176,56 @@ function pickSplitIndex(
   splitDate: string | undefined,
   splitRatio: number,
 ): number {
-  if (splitDate) {
-    const idx = curve.findIndex((point) => point.date >= splitDate);
-    if (idx > 0) return idx;
+  if (splitDate !== undefined) {
+    const cutoff = Date.parse(splitDate);
+    if (!Number.isFinite(cutoff) || new Date(cutoff).toISOString().slice(0, 10) !== splitDate) return -1;
+    // A holiday or missing bar cannot pull tomorrow's close into training.
+    const next = curve.findIndex((point) => point.date > splitDate);
+    return next < 0 ? -1 : next - 1;
   }
+  if (!Number.isFinite(splitRatio)) return -1;
   return Math.floor(curve.length * Math.min(Math.max(splitRatio, 0.2), 0.8));
+}
+
+function evaluateWindows(result: BacktestResult, split: number, end: number) {
+  const { equityCurve, trades } = result;
+  const splitDate = equityCurve[split].date;
+  const endDate = equityCurve[end].date;
+  // The cutoff close is shared so a carried position's next price move belongs
+  // only to OOS. Its realized P&L becomes knowable only on the exit date.
+  const inSample = summarizeWindow(
+    equityCurve.slice(0, split + 1),
+    trades.filter((trade) => trade.exitDate <= splitDate),
+  );
+  const outOfSample = summarizeWindow(
+    equityCurve.slice(split, end + 1),
+    trades.filter((trade) => trade.exitDate > splitDate && trade.exitDate <= endDate),
+  );
+  const degradation = {
+    sharpe: outOfSample.sharpe - inSample.sharpe,
+    annualizedReturn: outOfSample.annualizedReturn - inSample.annualizedReturn,
+    maxDrawdown: outOfSample.maxDrawdown - inSample.maxDrawdown,
+    winRate: inSample.winRate === null || outOfSample.winRate === null ? null : outOfSample.winRate - inSample.winRate,
+  };
+  return { inSample, outOfSample, degradation, verdict: classify(inSample, outOfSample, degradation) };
 }
 
 function summarizeWindow(curve: EquityPoint[], trades: Trade[]): WindowMetrics {
   const first = curve[0];
   const last = curve[curve.length - 1];
-  if (!first || !last) {
-    return {
-      startDate: "",
-      endDate: "",
-      bars: 0,
-      totalReturn: 0,
-      annualizedReturn: 0,
-      benchmarkReturn: 0,
-      excessReturn: 0,
-      sharpe: 0,
-      volatility: 0,
-      maxDrawdown: 0,
-      tradeCount: 0,
-      winRate: 0,
-    };
-  }
-
-  const equity = curve.map((p) => p.equity);
-  const bench = curve.map((p) => p.benchmarkEquity);
-  const totalReturn = equity[equity.length - 1] / equity[0] - 1;
-  const benchmarkReturn = bench[bench.length - 1] / bench[0] - 1;
-  const years = Math.max(curve.length / TRADING_DAYS, 1 / TRADING_DAYS);
-  const annualizedReturn = (1 + totalReturn) ** (1 / years) - 1;
-  const returns = dailyReturns(equity);
-  const meanDaily = returns.reduce((sum, value) => sum + value, 0) / Math.max(returns.length, 1);
-  const variance = returns.reduce((sum, value) => sum + (value - meanDaily) ** 2, 0) / Math.max(returns.length, 1);
-  const dailyVol = Math.sqrt(variance);
-  const sharpe = dailyVol === 0 ? 0 : (meanDaily / dailyVol) * Math.sqrt(TRADING_DAYS);
-  const volatility = dailyVol * Math.sqrt(TRADING_DAYS);
-  const maxDrawdown = maxDrawdownFromSeries(equity);
+  const { metrics } = equityPerformance(curve.map((p) => p.equity));
+  const benchmarkReturn = benchmarkReturnBetween(first.benchmarkEquity, last.benchmarkEquity);
   const wins = trades.filter((trade) => trade.pnl > 0).length;
-  const winRate = trades.length === 0 ? 0 : wins / trades.length;
 
   return {
     startDate: first.date,
     endDate: last.date,
     bars: curve.length,
-    totalReturn,
-    annualizedReturn,
+    ...metrics,
     benchmarkReturn,
-    excessReturn: totalReturn - benchmarkReturn,
-    sharpe,
-    volatility,
-    maxDrawdown,
+    excessReturn: benchmarkReturn === null ? null : metrics.totalReturn - benchmarkReturn,
     tradeCount: trades.length,
-    winRate,
+    winRate: trades.length === 0 ? null : wins / trades.length,
   };
 }
 

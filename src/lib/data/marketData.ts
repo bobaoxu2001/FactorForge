@@ -2,14 +2,17 @@ import type { HistoricalPriceResult, PriceRange } from "@/types/market";
 import { DEFAULT_SYMBOLS } from "@/data/watchlist";
 import fixtureSnapshot from "@/__fixtures__/yahoo-snapshot.json";
 import { fetchHistoricalPricesComposite } from "./providers/composite";
+import { buildFallbackPrices } from "./providers/fallback";
 import { priceFreshness } from "./freshness";
 
 const LIVE_DATA_WAIT_MS = 2_000;
 const WATCHLIST_PRICE_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+export const SNAPSHOT_PROVIDER = "Yahoo Finance chart API snapshot";
 
 interface CachedWatchlistPrices {
   expiresAt: number;
   promise: Promise<Record<string, HistoricalPriceResult>>;
+  cursor: { nextIndex: number };
 }
 
 const watchlistPriceCacheKey = "__factorforgeWatchlistPriceCache";
@@ -23,9 +26,14 @@ globalWatchlistPriceCache[watchlistPriceCacheKey] = watchlistPriceCache;
 export async function getHistoricalPrices(
   symbol: string,
   range: PriceRange = "3y",
+  signal?: AbortSignal,
 ): Promise<HistoricalPriceResult> {
   const normalized = symbol.trim().toUpperCase();
-  return fetchHistoricalPricesComposite(normalized, range);
+  const result = await fetchHistoricalPricesComposite(normalized, range, signal);
+  if (result.isFallback) {
+    return range === "3y" ? snapshotForSymbol(normalized, "Live providers were unavailable.") ?? result : result;
+  }
+  return { ...result, quality: { ...result.quality, ...priceFreshness(result.quality.lastDate) } };
 }
 
 // Fan-out fetches respect a small concurrency cap. The fallback providers
@@ -44,83 +52,97 @@ function liveDataWaitMs(): number {
   return LIVE_DATA_WAIT_MS;
 }
 
-async function mapWithConcurrency<T, R>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  async function runner(): Promise<void> {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await worker(items[index]);
-    }
-  }
-  const runners = Array.from({ length: Math.min(limit, items.length) }, () => runner());
-  await Promise.all(runners);
-  return results;
-}
-
 export async function getWatchlistPrices(range: PriceRange = "3y") {
-  const cacheKey = `${range}::${fetchConcurrency()}::${liveDataWaitMs()}`;
+  const concurrency = fetchConcurrency();
+  const waitMs = range === "3y" ? liveDataWaitMs() : 0;
+  const cacheKey = `${range}::${concurrency}::${waitMs}`;
   const now = Date.now();
   const cached = watchlistPriceCache.get(cacheKey);
   if (cached && cached.expiresAt > now) return cached.promise;
 
-  const promise = getWatchlistPricesUncached(range);
-  watchlistPriceCache.set(cacheKey, { expiresAt: now + WATCHLIST_PRICE_CACHE_MAX_AGE_MS, promise });
+  const cursor = { nextIndex: cached?.cursor?.nextIndex ?? 0 };
+  const promise = getWatchlistPricesUncached(range, concurrency, waitMs, cursor);
+  // Share even a refresh with a configured deadline longer than the cache TTL.
+  const entry = { expiresAt: waitMs > 0 ? Infinity : now + WATCHLIST_PRICE_CACHE_MAX_AGE_MS, promise, cursor };
+  watchlistPriceCache.set(cacheKey, entry);
 
   try {
-    return await promise;
+    const rows = await promise;
+    if (waitMs > 0) entry.expiresAt = Date.now() + WATCHLIST_PRICE_CACHE_MAX_AGE_MS;
+    return rows;
   } catch (error) {
-    watchlistPriceCache.delete(cacheKey);
+    if (watchlistPriceCache.get(cacheKey) === entry) watchlistPriceCache.delete(cacheKey);
     throw error;
   }
 }
 
-async function getWatchlistPricesUncached(range: PriceRange): Promise<Record<string, HistoricalPriceResult>> {
-  const liveResults = mapWithConcurrency(DEFAULT_SYMBOLS, fetchConcurrency(), (symbol) => getHistoricalPrices(symbol, range));
-
-  const waitMs = liveDataWaitMs();
-  if (range !== "3y" || waitMs === 0) {
-    const results = await liveResults;
-    return Object.fromEntries(results.map((result) => [result.symbol, result]));
+async function getWatchlistPricesUncached(
+  range: PriceRange,
+  concurrency: number,
+  waitMs: number,
+  cursor: CachedWatchlistPrices["cursor"],
+): Promise<Record<string, HistoricalPriceResult>> {
+  const completed = new Map<string, HistoricalPriceResult>();
+  const started = new Set<string>();
+  const cancellation = waitMs > 0 ? new AbortController() : undefined;
+  let remaining = DEFAULT_SYMBOLS.length;
+  let closed = false;
+  async function loadSymbols() {
+    while (!closed && remaining > 0) {
+      remaining--;
+      const symbol = DEFAULT_SYMBOLS[cursor.nextIndex];
+      cursor.nextIndex = (cursor.nextIndex + 1) % DEFAULT_SYMBOLS.length;
+      started.add(symbol);
+      const row = await getHistoricalPrices(symbol, range, cancellation?.signal);
+      if (!closed) completed.set(symbol, row);
+    }
+  }
+  const workers = Array.from({ length: Math.min(concurrency, DEFAULT_SYMBOLS.length) }, loadSymbols);
+  const finished = Promise.all(workers);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    if (waitMs > 0) {
+      const deadline = new Promise<void>((resolve) => { timer = setTimeout(resolve, waitMs); });
+      await Promise.race([finished, deadline]);
+    } else {
+      await finished;
+    }
+  } finally {
+    closed = true;
+    clearTimeout(timer);
+    if (started.size > completed.size) cancellation?.abort();
   }
 
-  const results = await Promise.race([
-    liveResults,
-    new Promise<HistoricalPriceResult[]>((resolve) => {
-      setTimeout(() => resolve(buildSnapshotPrices(waitMs)), waitMs);
-    }),
-  ]);
+  // Preserve completed requests and watchlist order. A slow symbol can only
+  // change its own provenance; late completions cannot mutate cached rows.
+  return Object.fromEntries(DEFAULT_SYMBOLS.map((symbol) => {
+    const row = completed.get(symbol);
+    if (row) return [symbol, row];
+    const reason = started.has(symbol)
+      ? `Provider request timed out at the ${waitMs} ms page deadline.`
+      : `Provider request was not started before the ${waitMs} ms page deadline.`;
+    return [symbol, snapshotForSymbol(symbol, reason)
+      ?? buildFallbackPrices(symbol, range, `${reason} No committed history for this symbol; using synthetic bars.`)];
+  }));
+}
 
-  return Object.fromEntries(results.map((result) => [result.symbol, result]));
+function snapshotForSymbol(symbol: string, reason: string, now: Date = new Date()): HistoricalPriceResult | undefined {
+  const result = (fixtureSnapshot as Record<string, HistoricalPriceResult | undefined>)[symbol];
+  if (!result) return undefined;
+  const { ageDays, stale } = priceFreshness(result.quality.lastDate, now);
+  const ageNote = stale ? ` STALE: last bar ${result.quality.lastDate} is ${ageDays} days old.` : "";
+  return {
+    ...result,
+    provider: SNAPSHOT_PROVIDER,
+    message: `${reason} Using the committed Yahoo price history.${ageNote}`,
+    quality: { ...result.quality, ageDays, stale },
+  };
 }
 
 export function buildSnapshotPrices(waitMs: number, now: Date = new Date()): HistoricalPriceResult[] {
-  const snapshot = fixtureSnapshot as Record<string, HistoricalPriceResult>;
   return DEFAULT_SYMBOLS.map((symbol) => {
-    const result = snapshot[symbol];
-    if (!result) throw new Error(`Missing committed Yahoo snapshot for ${symbol}`);
-    // Real data, but possibly old: surface the age instead of presenting the
-    // last committed bar as current.
-    const { ageDays, stale } = priceFreshness(result.quality.lastDate, now);
-    const ageNote = stale
-      ? ` STALE: last bar ${result.quality.lastDate} is ${ageDays} days old — refresh the fixture (npm run fixture:refresh).`
-      : "";
-    return {
-      ...result,
-      provider: "Yahoo Finance chart API snapshot",
-      message: `Committed real Yahoo snapshot used after live provider exceeded ${Math.round(waitMs / 1000)}s demo wait budget; coverage dates remain visible.${ageNote}`,
-      status: "ok",
-      isFallback: false,
-      quality: {
-        ...result.quality,
-        source: "yahoo",
-        ageDays,
-        stale,
-      },
-    };
+    const row = snapshotForSymbol(symbol, `No observed provider response within the ${waitMs} ms page budget.`, now);
+    if (!row) throw new Error(`Missing committed Yahoo snapshot for ${symbol}`);
+    return row;
   });
 }

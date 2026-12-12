@@ -3,21 +3,21 @@ import PageHeader from "@/components/layout/PageHeader";
 import PlainEnglish from "@/components/learn/PlainEnglish";
 import SimTradingDesk, { type SimQuote } from "@/components/sim/SimTradingDesk";
 import { UNIVERSE } from "@/data/watchlist";
-import { getWatchlistPrices } from "@/lib/data/marketData";
+import { getWatchlistPrices, SNAPSHOT_PROVIDER } from "@/lib/data/marketData";
 
 export const metadata: Metadata = {
   title: "Trade Simulator",
   description:
-    "Interactive paper-trading desk: $100k of virtual cash, fills at the latest close, live return and risk analytics. Simulation only — no broker, no real orders.",
+    "Practice with $100k of virtual cash and inspect the source and date of each simulated fill. No real orders.",
 };
 
-// Prices are fetched per request so the desk always fills at the freshest close.
+// Request the available closes with provenance, including archived and synthetic data.
 export const dynamic = "force-dynamic";
 
 export default async function SimulatorPage() {
   const prices = await getWatchlistPrices("3y");
 
-  const quotes: SimQuote[] = UNIVERSE.map((c) => {
+  const quotes = UNIVERSE.map<SimQuote>((c) => {
     const result = prices[c.symbol];
     const last = result?.prices.at(-1);
     return {
@@ -26,29 +26,25 @@ export default async function SimulatorPage() {
       sector: c.sector,
       price: last?.close ?? 0,
       asOf: last?.date ?? null,
-      isFallback: result?.isFallback ?? true,
+      source: result?.isFallback ? "Synthetic" : result?.provider === SNAPSHOT_PROVIDER ? "Archived" : "Provider",
+      stale: !result?.isFallback && (result?.quality.stale ?? true),
     };
-  }).filter((q) => q.price > 0);
-
-  const asOf = quotes.map((q) => q.asOf).filter((d): d is string => Boolean(d)).sort().at(-1) ?? null;
-  const anyFallback = quotes.some((q) => q.isFallback);
+  }).filter((q) => Number.isFinite(q.price) && q.price > 0);
 
   return (
     <div className="space-y-8">
       <PageHeader
         eyebrow="Trade Simulator"
         title="Paper trading desk"
-        subtitle={`Start with virtual cash, buy and sell any of the ${quotes.length} universe names at their latest close, and watch your return update live. Simulation only — virtual money, no broker, no real orders. Your book is saved in your browser.`}
+        subtitle="Practice with $100,000 in virtual cash. Each simulated trade uses the displayed closing price. Reload to check for newer quotes."
       />
 
       <PlainEnglish>
-        This is a stock-market sandbox. You get <strong>$100,000 of pretend money</strong>, &ldquo;buy&rdquo; and
-        &ldquo;sell&rdquo; real companies at their most recent market price, and the desk keeps score: how much your
-        account is worth and your total return so far. Nothing here touches real money or a real broker — it&rsquo;s a
-        safe way to see how a portfolio moves.
+        Check the date and source before you place a simulated order. Each symbol can use a provider response,
+        an archived price or a synthetic demo price. Your positions and trade history stay in this browser.
       </PlainEnglish>
 
-      <SimTradingDesk quotes={quotes} asOf={asOf} anyFallback={anyFallback} />
+      <SimTradingDesk quotes={quotes} />
     </div>
   );
 }

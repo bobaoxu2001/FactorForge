@@ -166,16 +166,31 @@ export interface ProbabilityWeighting {
   complete: boolean;
 }
 
-/** Probability-weighted return — only when the user has supplied a full, justified distribution. */
+/** Shared by the valuation editor and the workspace's research coverage checks. */
+export function summarizeProbabilities(probabilities: ReadonlyArray<number | null | undefined>) {
+  let probabilitySum = 0;
+  let valid = true;
+  for (const probability of probabilities) {
+    if (typeof probability !== "number" || !Number.isFinite(probability) || probability < 0 || probability > 1) {
+      valid = false;
+      continue;
+    }
+    probabilitySum += probability;
+  }
+  // Subtracting binary 0.995 from 1 gives slightly more than the exact 0.005.
+  const complete = valid && Math.abs(probabilitySum - 1) <= 0.005 + Number.EPSILON;
+  return { probabilitySum, complete };
+}
+
+/** Normalize accepted rounding differences. The editor separately requires an analyst rationale. */
 export function weightScenarios(
   cases: Array<{ impliedReturn: number | null; probability: number | null | undefined }>,
 ): ProbabilityWeighting {
-  const probabilitySum = cases.reduce((s, c) => s + (c.probability ?? 0), 0);
-  const complete =
-    cases.every((c) => typeof c.probability === "number" && c.probability >= 0 && c.impliedReturn !== null) &&
-    Math.abs(probabilitySum - 1) <= 0.005;
+  const distribution = summarizeProbabilities(cases.map((c) => c.probability));
+  const { probabilitySum } = distribution;
+  const complete = distribution.complete && cases.every((c) => c.impliedReturn !== null && Number.isFinite(c.impliedReturn));
   const expectedReturn = complete
-    ? cases.reduce((s, c) => s + (c.probability as number) * (c.impliedReturn as number), 0)
+    ? cases.reduce((weighted, c) => weighted + (c.probability! / probabilitySum) * c.impliedReturn!, 0)
     : null;
   return { expectedReturn, probabilitySum, complete };
 }

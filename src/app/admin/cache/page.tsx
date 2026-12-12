@@ -89,7 +89,7 @@ export default async function CacheAdminPage() {
         <div className="panel-title">How the cache works</div>
         <ul className="mt-3 space-y-2 text-[12.5px] leading-relaxed text-ink-muted">
           <li>• Cache key = <code className="text-ink">strategyId :: symbol :: sha1(market+benchmark fingerprint)</code></li>
-          <li>• Fingerprint includes row count, first/last bar dates, fallback &amp; adjusted-close flags. A fresh data fetch automatically invalidates stale entries.</li>
+          <li>• The fingerprint covers the engine version, market bars, benchmark dates and closes, and market data provenance. Revised prices produce a new key.</li>
           <li>• On top of fingerprint matching, a 6h TTL bounds staleness even if the data hasn&apos;t changed.</li>
           <li>• If the native SQLite binding fails to load, the engine quietly runs uncached — the counters above will show all misses, zero writes.</li>
         </ul>

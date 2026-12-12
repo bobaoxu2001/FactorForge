@@ -1,9 +1,9 @@
-import type { BacktestResult, EquityPoint } from "@/types/backtest";
+import { alignBenchmarkEquity, benchmarkReturnBetween } from "./benchmarkAlignment";
+import type { BacktestResult } from "@/types/backtest";
 import type { HistoricalPriceResult } from "@/types/market";
-import { dailyReturns, maxDrawdownFromSeries, pearson } from "./indicators";
+import { pearson } from "./indicators";
+import { equityPerformance } from "./metrics";
 import { effectiveBets } from "./signalConcentration";
-
-const TRADING_DAYS = 252;
 
 export interface PortfolioLeg {
   result: BacktestResult;
@@ -13,15 +13,15 @@ export interface PortfolioLeg {
 export interface PortfolioCurvePoint {
   date: string;
   equity: number;
-  benchmarkEquity: number;
+  benchmarkEquity: number | null;
   drawdown: number;
 }
 
 export interface PortfolioMetrics {
   totalReturn: number;
   annualizedReturn: number;
-  benchmarkReturn: number;
-  excessReturn: number;
+  benchmarkReturn: number | null;
+  excessReturn: number | null;
   volatility: number;
   sharpe: number;
   maxDrawdown: number;
@@ -110,8 +110,6 @@ export function runPortfolioBacktest(
     leg,
     equity: alignSeries(leg.result.equityCurve, calendar, (point) => point.equity),
   }));
-  const benchmarkSeries = alignSeries(benchmark.prices, calendar, (price) => price.close);
-  if (benchmarkSeries[0] === 0) benchmarkSeries[0] = 1;
 
   // Normalize leg equities to a $1 starting unit so weights compose linearly.
   const normalizedLegs = legSeries.map(({ leg, equity }) => {
@@ -125,8 +123,7 @@ export function runPortfolioBacktest(
     return normalizedLegs.reduce((sum, { leg, normalized }) => sum + leg.weight * normalized[idx], 0) * initialCapital;
   });
 
-  const benchStart = benchmarkSeries[0] || 1;
-  const benchmarkEquity = benchmarkSeries.map((value) => (value / benchStart) * initialCapital);
+  const benchmarkEquity = alignBenchmarkEquity(calendar, benchmark.prices, initialCapital);
 
   const drawdowns = drawdownSeries(portfolioEquity);
   const curve: PortfolioCurvePoint[] = calendar.map((date, idx) => ({
@@ -136,43 +133,26 @@ export function runPortfolioBacktest(
     drawdown: drawdowns[idx],
   }));
 
-  const portReturns = dailyReturns(portfolioEquity);
-  const meanDaily = portReturns.reduce((sum, value) => sum + value, 0) / Math.max(portReturns.length, 1);
-  const variance = portReturns.reduce((sum, value) => sum + (value - meanDaily) ** 2, 0) / Math.max(portReturns.length, 1);
-  const dailyVol = Math.sqrt(variance);
-  const totalReturn = portfolioEquity[portfolioEquity.length - 1] / portfolioEquity[0] - 1;
-  const years = Math.max(calendar.length / TRADING_DAYS, 1 / TRADING_DAYS);
-  const annualizedReturn = (1 + totalReturn) ** (1 / years) - 1;
-  const benchmarkReturn = benchmarkEquity[benchmarkEquity.length - 1] / benchmarkEquity[0] - 1;
-  const volatility = dailyVol * Math.sqrt(TRADING_DAYS);
-  const sharpe = dailyVol === 0 ? 0 : (meanDaily / dailyVol) * Math.sqrt(TRADING_DAYS);
-  const maxDrawdown = maxDrawdownFromSeries(portfolioEquity);
+  const { metrics } = equityPerformance(portfolioEquity);
+  const benchmarkReturn = benchmarkReturnBetween(benchmarkEquity[0], benchmarkEquity[benchmarkEquity.length - 1]);
 
-  // Per-leg contributions
-  const legContributions: PortfolioLegContribution[] = normalizedLegs.map(({ leg, normalized }) => {
-    const legTotalReturn = normalized[normalized.length - 1] - 1;
-    const legReturns = dailyReturns(normalized);
-    const legMean = legReturns.reduce((sum, value) => sum + value, 0) / Math.max(legReturns.length, 1);
-    const legVar = legReturns.reduce((sum, value) => sum + (value - legMean) ** 2, 0) / Math.max(legReturns.length, 1);
-    const legDailyVol = Math.sqrt(legVar);
-    const legYears = Math.max(calendar.length / TRADING_DAYS, 1 / TRADING_DAYS);
-    return {
-      symbol: leg.result.symbol,
-      strategyId: leg.result.strategyId,
-      strategyName: leg.result.strategyName,
-      weight: leg.weight,
-      legAnnualizedReturn: (1 + legTotalReturn) ** (1 / legYears) - 1,
-      legSharpe: legDailyVol === 0 ? 0 : (legMean / legDailyVol) * Math.sqrt(TRADING_DAYS),
-      legMaxDrawdown: maxDrawdownFromSeries(normalized),
-      contributionReturn: leg.weight * legTotalReturn,
-    };
-  });
-
-  // Pairwise correlation of daily returns across legs
+  // Recalculate each leg on the shared calendar, which may trim the original run.
   const legReturnSeries = normalizedLegs.map(({ leg, normalized }) => ({
     leg,
-    returns: dailyReturns(normalized),
+    ...equityPerformance(normalized),
   }));
+  const legContributions: PortfolioLegContribution[] = legReturnSeries.map(({ leg, metrics: stats }) => ({
+    symbol: leg.result.symbol,
+    strategyId: leg.result.strategyId,
+    strategyName: leg.result.strategyName,
+    weight: leg.weight,
+    legAnnualizedReturn: stats.annualizedReturn,
+    legSharpe: stats.sharpe,
+    legMaxDrawdown: stats.maxDrawdown,
+    contributionReturn: leg.weight * stats.totalReturn,
+  }));
+
+  // Pairwise correlation of daily returns across legs
   const correlation: CorrelationCell[] = [];
   for (let i = 0; i < legReturnSeries.length; i += 1) {
     for (let j = 0; j < legReturnSeries.length; j += 1) {
@@ -198,13 +178,9 @@ export function runPortfolioBacktest(
     legs: legContributions,
     curve,
     metrics: {
-      totalReturn,
-      annualizedReturn,
+      ...metrics,
       benchmarkReturn,
-      excessReturn: totalReturn - benchmarkReturn,
-      volatility,
-      sharpe,
-      maxDrawdown,
+      excessReturn: benchmarkReturn === null ? null : metrics.totalReturn - benchmarkReturn,
       tradingDays: calendar.length,
     },
     correlation,

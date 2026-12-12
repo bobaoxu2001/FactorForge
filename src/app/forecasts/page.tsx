@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { OriginChip, pct, tone } from "@/components/events/EventUI";
+import { OriginChip, When, pct, tone } from "@/components/events/EventUI";
 import { Note, Panel, Stat } from "@/components/intel/ui";
 import PageHeader from "@/components/layout/PageHeader";
 import { caseOfEvent } from "@/data/events";
 import { REGIMES, type CoverageStat } from "@/lib/events/evaluation";
 import { HORIZONS, INTERVAL_LEVEL, MODEL_HISTORY, MODEL_VERSION, SCORING_HISTORY, SCORING_VERSION } from "@/lib/events/forecast";
-import { EVALUATED_SYMBOLS, evaluation, evaluationFamily, integrity, pooled, scoredForecasts, type ScoredForecast } from "@/lib/events/view";
+import { EVALUATED_SYMBOLS, PLATFORM_AS_OF, evaluation, evaluationFamily, integrity, pooled, pricesThrough, scoredForecasts, type ScoredForecast } from "@/lib/events/view";
 
 export const metadata = {
   title: "Forecast scorecard",
@@ -72,6 +72,7 @@ function OutcomeTable({ rows, caption }: { rows: ScoredForecast[]; caption: stri
                   title={`Relative wealth return ${pct(s.relative)}; arithmetic excess ${pct(s.excess)}${r.prediction.relInterval ? `; relative range ${pct(r.prediction.relInterval[0])} to ${pct(r.prediction.relInterval[1])}` : ""}`}
                 >
                   {pct(s.relative)}
+                  {r.benchmark && s.benchmarkReturn === null && <div className="text-[11px] text-ink-soft">Missing benchmark close</div>}
                   {s.inRelInterval !== null && <div className={`text-[11px] ${s.inRelInterval ? "text-ink-soft" : "font-medium text-rose-800"}`}>{s.inRelInterval ? "in rel. range" : "outside rel. range"}</div>}
                 </td>
                 <td className={`px-2 py-1.5 ${s.inInterval ? "text-ink" : "font-medium text-rose-800"}`}>{s.inInterval ? "yes" : "no"}</td>
@@ -94,6 +95,8 @@ function OutcomeTable({ rows, caption }: { rows: ScoredForecast[]; caption: stri
 
 export default function ForecastScorecardPage() {
   const all = scoredForecasts();
+  const through = pricesThrough();
+  const unscorable = all.filter((f) => f.score.status === "not-scorable");
   const scored = all.filter((f) => f.score.status === "scored");
   const pending = all.filter((f) => f.score.status === "pending");
   const liveScored = scored.filter((f) => f.record.origin === "live");
@@ -124,7 +127,7 @@ export default function ForecastScorecardPage() {
       <PageHeader
         eyebrow="Event intelligence"
         title="Forecast scorecard"
-        subtitle="Only live forecasts are recorded before their outcome is known: each is written to a hash-chained ledger with the data cutoff it used. Backfilled worked examples were reconstructed afterwards from data available at each cutoff; they are shown separately and are not a forward-looking record. The baseline's out-of-sample record sits underneath both."
+        subtitle={<>Only live forecasts were recorded before their outcomes. Backfilled examples are historical reconstructions. Pending counts reflect the <When iso={PLATFORM_AS_OF} /> snapshot. Latest closes cover US equities through {through.equity ?? "—"} and crypto through {through.crypto ?? "—"}.</>}
       />
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -132,7 +135,7 @@ export default function ForecastScorecardPage() {
         <Stat
           label="Live forecasts realized"
           value={String(liveScored.length)}
-          hint={liveScored.length ? `${liveInside} inside the 80% range` : firstLive ? `First realizes in ${firstLive.score.barsRemaining} bar${firstLive.score.barsRemaining === 1 ? "" : "s"} (${firstLive.record.instrument})` : "None pending"}
+          hint={liveScored.length ? `${liveInside} inside the 80% range` : firstLive ? `${firstLive.record.instrument} needs ${firstLive.score.barsRemaining} more bar${firstLive.score.barsRemaining === 1 ? "" : "s"}` : "None pending"}
         />
         <Stat label="Worked examples inside range" value={share(backfillInside, backfillScored.length)} hint={`${backfillInside} of ${backfillScored.length} backfilled; not a track record`} />
         <Stat label="Directional calls" value={String(calls.length)} hint={overturned.length ? `${overturned.length} would abstain under ${MODEL_VERSION}` : "The rest abstained: no skill shown"} />
@@ -154,7 +157,20 @@ export default function ForecastScorecardPage() {
         </Note>
       )}
 
-      <Panel title="Current predictions" eyebrow={`${pending.length} pending · not yet scorable`} source="Forecast ledger. Ranges are for the instrument's own return and for its return relative to the benchmark.">
+      {unscorable.length > 0 && (
+        <Panel title="Forecasts without a score" eyebrow={`${unscorable.length} excluded from outcome counts`}>
+          <ul className="space-y-2 text-[13px] text-ink-muted">
+            {unscorable.map(({ record, score }) => (
+              <li key={record.id}>
+                <strong className="text-ink">{record.instrument} · {record.horizon} bars · {record.informationCutoff}</strong>{" "}
+                <OriginChip origin={record.origin} /> {score.note}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+
+      <Panel title="Pending forecasts" eyebrow={`${pending.length} awaiting closing prices in the snapshot`} source="Forecast ledger. Ranges are for the instrument's own return and for its return relative to the benchmark.">
         <p className="mb-1 text-[11.5px] text-ink-soft md:hidden">Scroll sideways for more columns.</p>
         <div className="-mx-5 overflow-x-auto md:-mx-6">
           <table className="w-full min-w-[960px] text-[12.5px]" aria-label="Pending forecasts">
@@ -166,7 +182,7 @@ export default function ForecastScorecardPage() {
                 <th scope="col" className="px-2 py-2 text-left font-medium">Direction</th>
                 <th scope="col" className="px-2 py-2 text-right font-medium">80% range</th>
                 <th scope="col" className="px-2 py-2 text-right font-medium" title="Relative wealth return: (1 + return) / (1 + benchmark return) − 1. Not the arithmetic difference.">Relative to benchmark</th>
-                <th scope="col" className="px-2 py-2 text-left font-medium">Realizes</th>
+                <th scope="col" className="px-2 py-2 text-left font-medium">Prices needed</th>
                 <th scope="col" className="px-2 py-2 text-left font-medium md:pr-6">Made</th>
               </tr>
             </thead>
@@ -191,7 +207,7 @@ export default function ForecastScorecardPage() {
       <Panel title="Live outcomes" eyebrow={`${liveScored.length} realized`} source="Forecast ledger scored against Yahoo Finance daily closes.">
         {liveScored.length === 0 ? (
           <p className="text-[13px] text-ink-muted">
-            No live forecast has reached its horizon yet{firstLive ? `; the first, ${firstLive.record.instrument} over ${firstLive.record.horizon} bar${firstLive.record.horizon === 1 ? "" : "s"}, realizes after ${firstLive.score.barsRemaining} more.` : "."} Until then the platform has no forward track record, and nothing below should be read as one.
+            The snapshot contains no scored live forecasts. The backfilled examples below cannot establish a forward track record.
           </p>
         ) : (
           <OutcomeTable rows={liveScored} caption="Live forecast outcomes" />
@@ -208,7 +224,7 @@ export default function ForecastScorecardPage() {
       <Panel
         title="Are the 80% ranges honest?"
         eyebrow="Nominal 80% versus what happened out of sample"
-        source={`Walk-forward over the snapshot's three years: ${symbols.length} instruments, a forecast every 5 bars, no refitting on the test period. Regimes from the benchmark's 20-day volatility percentile within its trailing year.`}
+        source={`The walk-forward evaluates ${symbols.length} instruments every 5 bars over three years, without refitting on the test period. At each forecast date, the benchmark’s 20-bar volatility is ranked against its previous 250 observations. Instruments with no assigned benchmark use their own prices. Forecasts without enough history or a matching close appear as unclassified and count toward overall coverage.`}
       >
         <p className="text-[13px] leading-relaxed text-ink">
           An 80% range should contain the outcome 80% of the time. The dot is the share that did, pooled across instruments; the bar is a 95% interval on the effective sample size, after allowing for overlapping horizons and for instruments missing together (a market-wide shock breaks every range at once). When the whole bar sits off the 80% line, the gap is larger than chance usually produces at that effective sample size: evidence of miscalibration under this test, not proof, since the effective-sample adjustment is itself an approximation.
@@ -227,7 +243,7 @@ export default function ForecastScorecardPage() {
             </thead>
             <tbody>
               {pools.flatMap((p) => [
-                { key: `${p.horizon}`, label: `${p.horizon}-bar, all regimes`, stat: p.overall, head: true, rho: p.meanCorrelation },
+                { key: `${p.horizon}`, label: `${p.horizon}-bar, all forecasts`, stat: p.overall, head: true, rho: p.meanCorrelation },
                 ...REGIMES.map((g) => ({ key: `${p.horizon}-${g}`, label: g, stat: p.byRegime[g], head: false, rho: p.meanCorrelation })),
               ]).map((row) => (
                 <tr key={row.key} className={`border-b border-line last:border-0 ${row.head ? "border-t border-t-ink/15" : ""}`}>
@@ -275,7 +291,7 @@ export default function ForecastScorecardPage() {
                 <th scope="col" className="px-2 py-2 text-right font-medium">Forecasts (effective)</th>
                 <th scope="col" className="px-2 py-2 text-right font-medium">80% coverage</th>
                 <th scope="col" className="px-2 py-2 text-left font-medium">Range</th>
-                <th scope="col" className="px-2 py-2 text-right font-medium">Calm / normal / stressed</th>
+                <th scope="col" className="px-2 py-2 text-right font-medium">Calm / normal / stressed / unclassified</th>
                 <th scope="col" className="px-2 py-2 text-right font-medium">Hit rate vs best constant</th>
                 <th scope="col" className="px-2 py-2 text-right font-medium">p (Holm)</th>
                 <th scope="col" className="px-2 py-2 text-right font-medium">Brier skill vs base rate</th>
@@ -297,7 +313,7 @@ export default function ForecastScorecardPage() {
                       <td className="num px-2 py-1.5 text-right text-ink-muted">{e.n} ({e.effectiveN})</td>
                       <td className="num px-2 py-1.5 text-right text-ink">{pct0(e.coverage)}</td>
                       <td className={`px-2 py-1.5 text-[11.5px] ${VERDICT[e.coverageStat.verdict].cls}`} title={`95% interval ${ci(e.coverageStat)}`}>{VERDICT[e.coverageStat.verdict].label}</td>
-                      <td className="num px-2 py-1.5 text-right text-ink-muted">{reg("calm")} / {reg("normal")} / {reg("stressed")}</td>
+                      <td className="num px-2 py-1.5 text-right text-ink-muted">{REGIMES.map(reg).join(" / ")}</td>
                       <td className="num px-2 py-1.5 text-right text-ink-muted" title={k.sideChanges === 0 ? `Called ${k.onlySide?.toLowerCase()} every time` : `${k.discordantWins} wins in ${k.discordant} disagreements with the constant rule`}>
                         {pct0(k.hitRate)} vs {pct0(k.bestConstantHitRate)} <span className="text-ink-soft">{k.bestConstant === "UP" ? "↑" : "↓"}</span>
                       </td>

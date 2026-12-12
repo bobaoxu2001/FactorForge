@@ -3,7 +3,7 @@
 > **AI-Native Equity Research & Market Intelligence.** A research-first workspace that takes an analyst from information to evidence, from evidence to a testable thesis, and from the thesis to a risk-aware decision and an honest outcome review. It is built on a quantitative factor and backtesting engine.
 
 [![CI](https://github.com/bobaoxu2001/FactorForge/actions/workflows/ci.yml/badge.svg)](https://github.com/bobaoxu2001/FactorForge/actions/workflows/ci.yml)
-[![Next.js 14](https://img.shields.io/badge/Next.js-14-black?logo=next.js)](https://nextjs.org)
+[![Next.js 15](https://img.shields.io/badge/Next.js-15-black?logo=next.js)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.4-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Vitest](https://img.shields.io/badge/tests-passing-22c55e?logo=vitest&logoColor=white)](#testing)
 
@@ -12,6 +12,14 @@
 > Independent research software for educational and research use. **Not investment advice.** FactorForge is not affiliated with, or endorsed by, any company, data provider or research firm it cites. It places no trades and has no order-execution path. Backtests are in-sample research tools, not performance records.
 
 ---
+
+## December 12, 2026 market edition
+
+[Market updates](https://factor-forge-ashy.vercel.app/updates) links to the [NVIDIA board timeline and QQQ comparison](https://factor-forge-ashy.vercel.app/updates/nvidia) and [Anthropic IPO and stake sensitivity](https://factor-forge-ashy.vercel.app/updates/anthropic). The dates on the calendar describe what was known on December 12. Each story links to company filings.
+
+The December 4–11 comparison in `src/data/updates/weekly-closes.json` records six regular-session USD closes for each of 40 US listings. Each row links to the corresponding Stock Analysis history. Changes use unadjusted closing prices and exclude distributions. These observations are separate from adjusted backtests and the original event ledgers. When changing editions, update the dated text, price sources and cutoff tests together. A push changing that file on main also requests the usual reviewed refresh of historical fixtures.
+
+For the production browser check, run `npm run build` followed by `npm run release:browser` with Chrome installed. Set `CHROME_BIN` if Chrome is outside the standard location. The test launches an isolated copy of the packaged server and checks mobile and desktop navigation, interactions, page width and browser errors.
 
 ## What changed: from quant lab to research platform
 
@@ -103,7 +111,7 @@ Seeded with two real cases from public sources, each claim paraphrased and linke
 | **Yahoo Finance** chart API | Daily OHLCV + split events for valuation (raw price reconstructed) and returns | Unofficial keyless endpoint, research use |
 | **DeepSeek** (optional) | Copilot prose under a citation validator | `DEEPSEEK_API_KEY`; deterministic fallback otherwise |
 
-Snapshots live in `src/__fixtures__/research/<project>/` and are rebuilt by `npm run research:refresh` (and weekly in CI when the `SEC_EDGAR_USER_AGENT` secret is set). Not connected, and shown as explicit gaps: spot/contract rate feeds, tender rejections, Class 8 orders, consensus estimates, earnings-call transcripts (all licensed), and FMCSA authority data (public; adapter not built).
+Snapshots live in `src/__fixtures__/research/<project>/` and are rebuilt deliberately with `npm run research:refresh` when preparing a new research edition. They are excluded from the weekly refresh: source review, the edition cutoff and the matching PDF/export must be updated together. Not connected, and shown as explicit gaps: spot/contract rate feeds, tender rejections, Class 8 orders, consensus estimates, earnings-call transcripts (all licensed), and FMCSA authority data (public; adapter not built).
 
 `node scripts/build-research-snapshot.mjs --macro-only` refreshes FRED without replacing the SEC or price components. The direct Cass extract is maintained separately. Before publishing another research edition, update its fixed cutoff, regenerate the PDF, and review source changes; component retrieval dates must not imply a full refresh.
 
@@ -139,8 +147,8 @@ The web brief and its public JSON source at `/research/freight/sample/data` shar
 | **Strategy Research Lab** | Five structurally different rule-based strategies with cost-aware backtests, in-sample/out-of-sample splits, factor-attribution regressions, and LLM strategy memos. |
 | **Radar Screening** | Composite scoring, rejection rules, and a concentration gate (`N_eff`) that demotes near-duplicate candidates before they reach observation. |
 | **Paper Observation** | Research-only simulated monitoring of radar-approved strategies, with a post-market Daily Review. No live orders. Optionally mirrors a **read-only Alpaca paper account** (account, positions, recent orders) when paper API keys are set — GET requests only, no order-submission path. |
-| **Public Track Record** | A shareable, outside-viewer "receipt" (`/track-record`) of the simulated paper ledger: strategy-by-strategy results, observation dates, current marks, and guardrails. Not a broker statement, not advice, not live trading. |
-| **Trade Simulator** | An interactive paper-trading desk (`/simulator`) — start with $100k of virtual cash, buy/sell any universe name at its latest close, and watch holdings, weights, and total return update live. State persists in the browser (no login, works on the public demo). Deterministic, unit-tested portfolio math; simulation only, no broker. |
+| **Public Track Record** | `/track-record` summarizes saved paper positions in the current selection. Missing or unverified records and temporary estimates stay out of the public return. Each row includes the dates of its entry and latest saved mark. |
+| **Trade Simulator** | Start with $100k of virtual cash on `/simulator`. Fills use the latest available close, with the price date and source shown. The simulator labels estimated valuations and checks for conflicting browser edits before saving. A simultaneous write from another tab can still race this check. |
 | **Reports** | Auto-generated research cards summarizing factor breadth, backtest evidence, and portfolio diagnostics for outside viewers. |
 
 ---
@@ -180,13 +188,13 @@ Suggested captures (one of each is enough to tell the story for a recruiter):
 | **Multi-symbol portfolio engine** | Score-weighted blend of radar-eligible legs, calendar intersection, per-leg P&L attribution, and pairwise Pearson correlation. Not just N parallel backtests. |
 | **Walk-forward + factor attribution** | Each strategy detail page reports in-sample vs out-of-sample metrics on the same equity curve — a single calendar split plus anchored rolling windows (sequential OOS segments after a burn-in, each trained on everything before it) with a cross-window consistency verdict — plus an OLS regression against Market / Momentum / Low-vol with t-statistics. This helps inspect overfit risk and factor exposure without claiming investable alpha. |
 | **Concentration gate (one risk metric, five surfaces)** | Effective-number-of-bets `N_eff = N / (1 + (N-1)·ρ̄)` from pairwise return correlation. The *same* number drives: a radar diagnostic panel, demotion of near-duplicate candidates, the paper-trading slot cap, exclusion of redundant portfolio legs, and an LLM-written diversification memo. Answers "are these four strategies actually four bets, or one bet wearing four hats?". |
-| **Provider fan-out** | Composite real-data path: Yahoo → Polygon → Alpha Vantage → synthetic fallback. Each tier's failure reason is structured-logged; the UI labels which provider answered. |
+| **Provider fan-out** | The provider chain runs per ticker. Three-year batches rotate through the watchlist across refreshes, preserve completed results, and use archived Yahoo prices for unavailable tickers. Tickers without an archive use labeled synthetic prices. |
 | **Persisted compute + multi-user** | SQLite stores fingerprint-keyed backtest cache (6h TTL), bcrypt-hashed users, and per-user watchlists. Iron-session cookies gate the protected routes. |
 | **Observability** | JSON-line structured logger, `/admin/cache` page (live hit rate, per-strategy row counts, oldest/newest entries), a `/api/health` liveness/readiness probe, and a `/api/csp-report` sink that logs CSP violations into the same JSON stream. |
 | **Hardened HTTP + auth** | Strict Content-Security-Policy plus `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and HSTS on every response; `poweredByHeader` off. Auth adds a 7-day session TTL, constant-time login (dummy-hash compare blocks username enumeration), a bcrypt 72-byte password guard, and credential throttling bucketed both per-username and per-IP (so a username-spray from one host is capped, not just brute force on a single account). |
 | **Deploy-ready** | Multi-stage `Dockerfile` building Next's `standalone` server as a non-root container with a `HEALTHCHECK`, plus centralized env validation that fails fast in production on a missing `SESSION_PASSWORD`. |
 | **Pluggable rate-limit store** | Auth throttling sits behind a `RateLimitStore` interface with two real backends: per-process in-memory (default) and a distributed Upstash/Vercel-KV adapter (atomic `INCR`+`PEXPIRE` over the REST API, no SDK) so the limit holds across a horizontally-scaled fleet. Selected by env, fail-open on infra blips, surfaced in `/api/health`; production warns when only the per-process store is wired. |
-| **CI and tests** | 229 vitest tests (engine + concentration gate + universe/sector breadth + rate-limit stores + glossary + `<Term>`/`<PlainEnglish>` + components + auth + env validation + composite-provider, DeepSeek-branch, and read-only Alpaca paper-sync mocks) under jsdom; GitHub Actions runs lint + typecheck + test on every push and pull request targeting `main`. |
+| **CI and tests** | GitHub Actions runs ESLint, TypeScript, Vitest, a production build and offline checks of the packaged server for pushes and pull requests to `main`. |
 | **Maintainer-facing app surface** | `/oss` documents why the project exists, who can contribute, good first issues, maintainer workflow, Codex/automation use cases, security-sensitive areas, release workflow, and current limitations inside the deployed app. |
 
 ---
@@ -401,14 +409,15 @@ Per-strategy notes (e.g. *"dividend component not connected yet"*) live on the s
 - Next-open execution: signals from completed daily bars fill at the next bar's open.
 - Modeled slippage (bps) and per-trade fees, applied symmetrically on entry/exit.
 - Stop loss, trailing stop, max-holding-days exit; strategy-level sell signals. Stops are judged on the close and filled at the next open, so overnight gaps through a stop are paid.
-- Selection-bias check: each `/strategies` showcase run is the best of ~30 symbols, so `/strategies`, `/radar` and each strategy page show its Deflated Sharpe Ratio (probability of real skill after the best-of-N haircut).
+- Open `/strategies?symbol=NVDA` to compare every rule on one ticker. The separate showcase selects the highest-scoring historical run for each rule. Its Deflated Sharpe Ratio accounts for trying multiple symbols, though it cannot demonstrate future performance.
+- Annualized return uses 252 trading sessions and the number of return intervals. Sharpe uses the sample standard deviation of daily returns and subtracts `RISK_FREE_RATE / 252` from the daily mean. The default annual rate is zero.
+- Walk-forward windows share the cutoff close. A trade contributes to the closed-trade count and win rate when it exits. Mark-to-market returns include open positions through each cutoff.
 - Daily mark-to-market equity curve; benchmark equity sampled on the same calendar.
 - Risk-adjusted metrics: total / annualized return, Sharpe, profit factor, win rate, max drawdown, volatility (all from the equity series, not invented).
 - Portfolio: score-weighted blend across legs with calendar intersection, per-leg contribution attribution, Pearson correlation of daily returns.
 
 **Not modeled (called out, not hidden)**
 - No multi-asset capital rebalancing inside a leg — each leg keeps its own internal entries.
-- No risk-free rate adjustment in Sharpe; reported as raw return / vol.
 - Low-Volatility Rotation has no dividend input; flagged via `knownLimitations`.
 - No options, no shorts, no margin.
 
@@ -440,7 +449,7 @@ CREATE TABLE backtest_cache (
 );
 ```
 
-The fingerprint hash covers: strategyId, market symbol + row count + first/last date + fallback/adjusted flags, benchmark symbol + row count + last date + fallback. A fresh Yahoo pull that returns new bars (or flips the fallback flag) produces a new key automatically. On top of that, a 6-hour TTL bounds staleness even if the fingerprint matches.
+The cache fingerprint includes the engine version, risk-free rate, strategy, price history, provider and quality flags, and dated benchmark closes. A correction to an older bar invalidates the corresponding result. Entries also expire after six hours.
 
 WAL journal mode is enabled. If the native binding fails to load (missing prebuild, sandboxed environment), `getDb()` returns `null` and the engine quietly runs uncached — no crash.
 
@@ -460,10 +469,12 @@ Account features are optional and only exist to persist saved research preferenc
 
 ## Run locally
 
+CI uses Node.js 22. Use a current patch release of Node.js 22 for the commands below.
+
 ```bash
 git clone https://github.com/bobaoxu2001/FactorForge.git
 cd FactorForge
-npm install
+npm ci
 cp .env.example .env.local   # optional: add DEEPSEEK_API_KEY for LLM memos
 npm run dev                  # http://localhost:3000
 ```
@@ -482,6 +493,8 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run release:check
+npm run release:smoke
 ```
 
 Refresh the research snapshot (SEC EDGAR + FRED + prices). SEC requires a contact User-Agent; it is used only for the requests and never written to disk:
@@ -509,7 +522,7 @@ Inside the app, `/oss` provides the same contribution and maintainer story for v
 | Variable | Required? | What it does |
 |---|---|---|
 | `DEEPSEEK_API_KEY` | optional | Enables LLM-written strategy memo, market tape note, post-market Daily Review, and the research copilot's synthesised answers (under the citation validator). Without it the platform uses deterministic templates and deterministic copilot handlers, and labels the source. |
-| `SEC_EDGAR_USER_AGENT` | builder only | `"Name contact@email"`, required by SEC fair-access policy for `npm run research:refresh`. Not used at runtime and never stored in the snapshot. Add it as a GitHub secret to enable the weekly research refresh. |
+| `SEC_EDGAR_USER_AGENT` | builder only | `"Name contact@email"`, required by SEC fair-access policy for `npm run research:refresh` when preparing a new edition. Not used at runtime or stored in the snapshot. Fixed research editions are excluded from the weekly workflow. |
 | `COPILOT_RATE_LIMIT_PER_HOUR` | optional | Copilot requests per client IP per hour (default 30), enforced by the same rate-limit store as auth. |
 | `POLYGON_API_KEY` | optional | Polygon.io aggregates as a second-tier real-data source (split + dividend adjusted). Composite provider tries it after Yahoo. |
 | `ALPHA_VANTAGE_API_KEY` | optional | Alpha Vantage daily as a third-tier real-data source. Free-tier endpoint is NOT corporate-action adjusted; the UI surfaces that honestly. |
@@ -517,7 +530,7 @@ Inside the app, `/oss` provides the same contribution and maintainer story for v
 | `LOG_LEVEL` | optional | `debug` / `info` / `warn` / `error`. Default `info`. Logger emits JSON lines to stdout. |
 | `SESSION_PASSWORD` | required in prod | Iron-session signing key (≥32 chars random). Set this as a Vercel environment variable before making the demo public; never expose it client-side. |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | optional | Shared rate-limit store so auth throttling holds across multiple instances. Without it, throttling is per-process. Vercel-KV's `KV_REST_API_URL` / `KV_REST_API_TOKEN` are also accepted. |
-| `SITE_URL` | optional | Public origin used for absolute metadata / OpenGraph URLs. Defaults to `http://localhost:3000`. |
+| `SITE_URL` | optional | Origin for canonical links, Open Graph, sitemap and robots. Defaults to `https://factor-forge-ashy.vercel.app`. |
 | `MARKET_FETCH_CONCURRENCY` | optional | Caps concurrent market-data fetches. Defaults to `8`. Lower it if a host or provider throttles requests. |
 | `RISK_FREE_RATE` | optional | Annual risk-free rate used by metric helpers. Defaults to `0`. |
 
@@ -528,8 +541,11 @@ Env is validated centrally in `src/lib/config/env.ts`. In production a missing/s
 ## Deployment
 
 ```bash
-# Build the standalone server and run it directly
-npm run build && node .next/standalone/server.js   # serves on $PORT (default 3000)
+# Build and verify the packaged server, browser assets, and research PDF
+npm run build
+npm run release:check
+npm run release:smoke
+node .next/standalone/server.js   # uses $PORT (default 3000) and $SESSION_PASSWORD
 
 # …or build the container (multi-stage, non-root, with a HEALTHCHECK)
 docker build -t factorforge .
@@ -542,7 +558,9 @@ docker run -p 3000:3000 -e SESSION_PASSWORD="$(openssl rand -hex 32)" factorforg
 
 ### Deploy to Vercel
 
-> **Research platform deployment notes.** The research pages are statically generated from the committed snapshot at build time and need no runtime secrets. `/api/research/copilot` is a serverless function: it works without `DEEPSEEK_API_KEY` (deterministic answers), and per-IP throttling is per instance unless Upstash/Vercel KV is configured. Research notes never reach the server (browser storage), so a public demo exposes no private notes. The public deployment includes the research platform. Confirm the deployment commit before sharing an older preview URL.
+**Research data and privacy.** Public research pages use the committed edition. Saved workspace notes, interviews and edits remain in browser storage. Submitting a Copilot request sends its inputs to the application server. Questions may go to DeepSeek when configured. Pasted source text requires an explicit opt-in before model processing. Without it, the server uses deterministic rules. Screening can miss private information. Keep confidential material out of all inputs.
+
+The Copilot API supports deterministic answers without a model key. Per-IP throttling is local to each instance unless a shared Upstash or Vercel KV store is configured.
 
 
 FactorForge can be deployed as a public Vercel demo with the default build command:
@@ -556,7 +574,7 @@ Set `SESSION_PASSWORD` in Vercel Project Settings → Environment Variables befo
 Optional keys can be left unset:
 
 - `DEEPSEEK_API_KEY` unset → AI memo surfaces use deterministic template prose.
-- `POLYGON_API_KEY` / `ALPHA_VANTAGE_API_KEY` unset → the app uses Yahoo Finance first, then deterministic fallback/demo data if every real-data provider fails.
+- `POLYGON_API_KEY` / `ALPHA_VANTAGE_API_KEY` unset → the app tries Yahoo Finance. In the three-year universe it can serve archived Yahoo prices, and it labels any synthetic fallback.
 - `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` unset → auth throttling is per Vercel instance instead of shared across instances.
 
 On Vercel's stateless serverless filesystem `better-sqlite3` cannot open a persistent database, so `getDb()` returns `null` and the engine runs uncached. This is expected: `/api/health` reports `status: "degraded"` with `database: "down"` (HTTP 200, still serving) on the public demo. Watchlists and the backtest cache are unavailable in that mode, but the research pipeline still renders. A long-lived host (Docker, a VM, or a Vercel deployment with a mounted volume) reports `status: "ok"`.
@@ -573,7 +591,7 @@ Safe public demo behavior:
 Security notes:
 
 - Do not prefix secrets with `NEXT_PUBLIC_`; all supported secrets are server-side only.
-- Do not add brokerage credentials to Vercel because the app has no broker connector.
+- Never configure real-money brokerage credentials. The optional Alpaca mirror supports read-only paper account access.
 - Keep `SESSION_PASSWORD`, provider keys, LLM keys, and Redis/KV tokens out of README snippets, screenshots, issues, logs, and commits.
 - Treat `/api/health` as an operational endpoint: it reports whether optional features are configured and whether production env validation passes.
 
@@ -581,9 +599,11 @@ Security notes:
 
 ## Testing
 
-621 tests across 94 files under vitest + jsdom (plus one ledger-writer suite that runs only under `npm run events:forecast`).
+Run `npm test` for the Vitest and jsdom suites. The separate ledger writer runs only through `npm run events:forecast` and modifies the event ledgers. Vitest database connections use in-memory SQLite so the suites leave developer accounts, ledgers and caches alone.
 
-The event-intelligence layer has 162 tests in 11 files. They cover:
+After the build, `npm run release:smoke` exercises a disposable copy of the standalone package with provider fetches disabled, a temporary session key and isolated SQLite storage. It checks public pages, metadata, anchor targets, research citations, strategy comparisons, sample downloads and font files. It uses Next.js request handlers in process. Recheck those internal helpers when upgrading Next.js. Browser layout and real-provider checks are separate.
+
+The event-intelligence tests cover:
 - Contradictory sources, and rumours versus enacted rules (lifecycle guard).
 - Time zones and DST, including events after the New York close.
 - One story syndicated by many outlets.
@@ -628,13 +648,13 @@ Pre-existing suites (310 tests):
 - **Multi-strategy consensus** — `buildSignalConsensus` counting only currently-held symbols, ranking resonance ahead of single-strategy picks, the distinct-strategy-type tie-break, leg averaging + best-first ordering, and honest verdicts for the nothing-held and no-confirmation cases.
 - **Components** — StatusBadge (including the `idle` state introduced when fixing the zero-observation risk-budget bug), MetricCard tone classes, CorrelationMatrix rendering + empty state.
 - **Learn / glossary** — definition integrity (unique ids, no jargon creep, alias-collision guard), case-insensitive `lookupTerm`, the `<Term>` component (default + custom label, click-to-reveal explanation, alias resolution, graceful fallback for unknown terms), and the `<PlainEnglish>` page callout (default + custom title, composes with inline `<Term>`).
-- **Data providers** — Yahoo, Polygon, and Alpha Vantage adapters over a mocked `fetch` (parsing, honest adjusted/unadjusted labeling, range cutoffs, non-finite row dropping, quota/error payloads, missing-key and too-few-bars throws), the fallback adapter, the composite fan-out cascade (provider priority, missing-key skips, synthetic fallback only after every real tier is exhausted), and the watchlist fan-out (mixed-provider universes, partial-universe fallback labeling, cache retry after a failed fetch, the `MARKET_FETCH_CONCURRENCY` cap, and the snapshot wait-budget path).
+- **Data providers** — Yahoo, Polygon, and Alpha Vantage adapters over a mocked `fetch` (parsing, honest adjusted/unadjusted labeling, range cutoffs, non-finite row dropping, quota/error payloads, missing-key and too-few-bars throws), the fallback adapter, the composite fan-out cascade (provider priority, missing-key skips, synthetic fallback only after every real tier is exhausted), and the watchlist fan-out (mixed-provider universes, partial-universe fallback labeling, cache retry after a failed fetch, the `MARKET_FETCH_CONCURRENCY` cap, and per-ticker snapshot recovery at the wait deadline).
 - **Broker mirror** — the read-only Alpaca paper sync over a mocked `fetch`: disabled-when-unconfigured, the GET-only account/positions/orders happy path, order-limit clamping (never emits `limit=NaN`, bounded to Alpaca's 1–50 window), and the error-snapshot path when Alpaca rejects.
 - **Auth** — bcrypt round-trip, username-collision + validation rules, the bcrypt 72-byte password guard, and per-user watchlist isolation.
 - **Rate-limit stores** — in-memory fixed-window determinism, plus the Upstash adapter over a mocked `fetch`: allow/block paths, retry-after from TTL, and fail-open on both unreachable and non-2xx responses.
 - **Env validation** — production fail-fast on a missing session secret, dev warnings, feature-flag detection from optional keys, and the distributed rate-limit detection + prod warning.
 - **Trade simulator engine** — pure portfolio math for the browser desk: buy/sell validation and immutability, cost-basis averaging, realized P&L on partial sells, snapshot marking with price-gap degradation, open-book analytics (winners/losers, concentration, invested weight), realized trading stats (win rate, profit factor, expectancy, best/worst closed trade, scratch-trade handling), and sector-exposure grouping (weights sum to 1, unknown-sector bucket).
-- **Search index** — ⌘K relevance scoring plus drift guards asserting every universe symbol, catalog strategy, and glossary entry stays searchable, key routes are indexed, and hrefs are unique.
+- **Search index** — ⌘K relevance scoring, covered-company research before quant results, project briefs and event evidence/impact pages. Multi-word queries match every word. Drift guards cover project companies, universe symbols, catalog strategies, glossary terms and unique hrefs. Component tests cover keyboard navigation, modal focus/scroll restoration, Enter and backdrop dismissal; the search trigger is also available on mobile.
 - **Sitemap** — every public route and catalog-derived strategy page is listed, protected surfaces never leak in, urls are unique on one origin, and the sitemap covers everything the ⌘K search links to.
 - **Pipeline snapshot** — the full factors → backtests → radar → portfolio → concentration run against the committed real-data fixture, built once and shared across invariant checks.
 
@@ -646,7 +666,7 @@ Run them locally with `npm test`. CI runs the same command on every push and PR;
 
 **CI**
 
-GitHub Actions runs `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` on pushes and pull requests targeting `main` — so build-only breaks (metadata, static generation, route conflicts) fail in CI instead of at deploy time. The workflow intentionally avoids provider keys and broker integrations; provider failure paths should be covered with mocks and fixtures.
+On pushes and pull requests targeting `main`, CI installs locked dependencies, runs lint, type checking and tests, and builds the app. The release checks verify the packaged assets and exercise public routes offline. Provider and broker keys are unnecessary.
 
 **Tests**
 
@@ -674,7 +694,7 @@ Treat auth/session code, bcrypt password handling, iron-session cookie settings,
 
 Maintainers may use AI assistants for repetitive review and documentation work, but generated output should be checked against the code before merging.
 
-- **Scheduled fixture refresh** — a weekly GitHub Actions workflow (`.github/workflows/refresh-fixtures.yml`) re-fetches the committed price and fundamentals snapshots, runs the full gate suite against them, and opens a review PR; merging still follows [`docs/fixture_refresh.md`](docs/fixture_refresh.md).
+- **Scheduled fixture refresh** — a weekly GitHub Actions workflow (`.github/workflows/refresh-fixtures.yml`) refreshes market, fundamentals and event snapshots, appends both event ledgers, verifies the full gate suite and opens a review PR. Pending ledger history and concurrent branch updates are protected; fixed research editions are published separately. Merging follows [`docs/fixture_refresh.md`](docs/fixture_refresh.md).
 - **PR review checklists** — draft route/module-specific checks for data provenance, deterministic metrics, fallback labels, tests, and docs updates.
 - **Test generation for backtest edge cases** — propose cases for next-open execution, slippage/fees, stop exits, flat/long transitions, empty trades, and benchmark calendar alignment.
 - **Provider fallback testing** — generate mocked Yahoo/Polygon/Alpha Vantage failure cases and assertions that synthetic data remains clearly labeled.
@@ -686,7 +706,7 @@ Maintainers may use AI assistants for repetitive review and documentation work, 
 
 ## Tech stack
 
-- **Next.js 14** App Router, all data fetching in server components
+- **Next.js 15** App Router with server-rendered research pages. Public Sans 2.001 and Newsreader 1.003 are bundled as local WOFF2 files. Newsreader uses the original 16-point optical size. Font notices ship in [public/font-licenses](public/font-licenses).
 - **TypeScript** strict mode
 - **Tailwind CSS** with a dark research-lab token system
 - **Recharts** for equity / drawdown / portfolio curves
@@ -696,7 +716,7 @@ Maintainers may use AI assistants for repetitive review and documentation work, 
 - **Alpaca paper API** (optional, **read-only** GET mirror — no order submission)
 - **Vitest** + **Testing Library** + **jsdom**
 - **Docker** multi-stage build of the Next.js `standalone` server (non-root + `HEALTHCHECK`)
-- **GitHub Actions** for lint / typecheck / test on push
+- **GitHub Actions** for lint, typecheck, tests and a production build on pushes and pull requests targeting `main`
 
 ---
 
@@ -717,7 +737,7 @@ The current roadmap is tracked in [ROADMAP.md](ROADMAP.md). Near-term maintainer
 
 ## Data transparency
 
-- **Real data first.** Prices come from a composite provider fan-out (Yahoo → Polygon → Alpha Vantage → deterministic synthetic fallback). Every result carries provider metadata, and the UI labels which tier answered.
+- **Real data first.** Prices come from Yahoo, Polygon, or Alpha Vantage. For three-year requests, the app keeps completed provider responses and fills each remaining ticker from its archive when available. The Data page displays provider, archive, and synthetic counts, and dates the most recent observed price.
 - **No hidden numbers.** All metrics (returns, Sharpe, drawdown, `N_eff`) are computed from OHLCV by deterministic engines — never hardcoded.
 - **LLM narrates, never invents.** DeepSeek writes prose from a validated payload; computed numbers are not overwritten. Without a key, the app falls back to clearly labeled templates.
 
@@ -725,11 +745,11 @@ The current roadmap is tracked in [ROADMAP.md](ROADMAP.md). Near-term maintainer
 
 **Research platform**
 - **One connected industry.** Freight is fully wired. Software, retail and healthcare exist only as KPI-framework definitions with no data adapters.
-- **Snapshot, not streaming.** Research data is a committed, dated snapshot (refreshed manually or weekly in CI). FRED shows latest vintages, so KPI revision history is noted but not stored point-in-time.
+- **Snapshot, not streaming.** Research data belongs to a committed, dated edition updated through deliberate source, cutoff and PDF review. Weekly CI refreshes market/event data separately. FRED shows latest vintages, so KPI revision history is noted but not stored point-in-time.
 - **XBRL coverage varies by filer.** Some concepts are not tagged in standard us-gaap form (e.g., Werner's quarterly D&A, broker fuel). Those metrics show as unavailable rather than estimated. Segment-level data (XBRL dimensions) is not ingested.
 - **No licensed market data.** Spot/contract rates, tender rejections, Class 8 orders, consensus estimates and call transcripts are listed as gaps with what would be required.
 - **Research workspace is per-browser.** Notes, memo edits and probabilities live in localStorage, with JSON export/import. There is no multi-user, server-side research store yet.
-- **Copilot quality depends on the LLM key.** Without a working key (the local key currently returns HTTP 402 "insufficient balance"), answers are deterministic evidence listings and hypothesis tests rather than synthesised prose.
+- **Copilot availability.** Without a working model key, the app uses deterministic evidence listings and hypothesis checks.
 - **Lead-lag is exploratory.** A single train/holdout split checks whether the chosen lag holds on later months, but there is no rolling-origin forecasting test, and YoY overlap means even the holdout has few independent observations.
 - **Light theme only.** The interface is styled as a printed research note (paper-white pages, Newsreader headlines, Public Sans body, numbered exhibits with source lines). There is no dark mode yet.
 

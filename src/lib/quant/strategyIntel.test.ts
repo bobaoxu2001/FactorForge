@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BacktestResult, EquityPoint } from "@/types/backtest";
 import { buildStrategyIntel } from "./strategyIntel";
 
@@ -44,9 +44,17 @@ describe("buildStrategyIntel", () => {
     }
     expect(intel.factorExposure).toHaveLength(4);
     expect(intel.recentDecomposition.selectionComponent).toBeCloseTo(
-      intel.recentDecomposition.strategyReturn - intel.recentDecomposition.benchmarkReturn,
+      intel.recentDecomposition.strategyReturn - intel.recentDecomposition.benchmarkReturn!,
       6,
     );
+  });
+
+  it("omits the market and selection components when the benchmark ends early", () => {
+    const result = makeResult();
+    result.equityCurve.at(-1)!.benchmarkEquity = null;
+    const intel = buildStrategyIntel({ result, regime: { regime: "risk-on", stressScore: 25 } });
+    expect(intel.recentDecomposition).toMatchObject({ benchmarkReturn: null, marketComponent: null, selectionComponent: null });
+    expect(Number.isFinite(intel.recentDecomposition.strategyReturn)).toBe(true);
   });
 
   it("rates a momentum strategy as better-aligned in a risk-on than a risk-off regime", () => {
@@ -76,5 +84,32 @@ describe("buildStrategyIntel", () => {
   it("flags low trade count as the binding research test", () => {
     const intel = buildStrategyIntel({ result: makeResult({ tradeCount: 3 }), regime: { regime: "neutral", stressScore: 50 } });
     expect(intel.suggestedResearchTest.toLowerCase()).toContain("sample");
+  });
+});
+
+describe("strategy freshness", () => {
+  beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-12-12T22:00:00Z") }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  function freshness(date: string | null, synthetic = false) {
+    const result = makeResult();
+    result.dataStatus.isFallback = synthetic;
+    if (date === null) result.equityCurve = [];
+    else result.equityCurve.at(-1)!.date = date;
+    return buildStrategyIntel({ result, regime: { regime: "neutral", stressScore: 40 } }).modelFreshness;
+  }
+
+  it("uses the last equity bar and the shared UTC stale threshold even after a new fetch", () => {
+    expect(freshness("2026-07-17")).toEqual({ label: "Stale", asOf: "2026-07-17" });
+    expect(freshness("2026-12-06").label).toBe("Stale");
+    expect(freshness("2026-12-07").label).toBe("Recent");
+    expect(freshness("2026-12-12").label).toBe("Fresh");
+  });
+
+  it("does not substitute a fetch date for absent, impossible or future observations", () => {
+    for (const date of [null, "d100", "2026-02-30", "2026-12-13"]) {
+      expect(freshness(date)).toEqual({ label: "Bar date unavailable", asOf: "—" });
+    }
+    expect(freshness("2026-12-12", true)).toEqual({ label: "Synthetic demo", asOf: "—" });
   });
 });

@@ -10,7 +10,26 @@ The committed market-data fixture (`src/__fixtures__/yahoo-snapshot.json`) is a 
 
 ## Scheduled refresh
 
-A weekly GitHub Actions workflow (`.github/workflows/refresh-fixtures.yml`, Mondays 05:00 UTC, also runnable via *workflow_dispatch*) re-runs both refresh scripts on a US-based runner, verifies lint/typecheck/tests/build against the refreshed fixtures, and opens (or updates) a `chore/scheduled-fixture-refresh` PR. The PR is the review gate — walk the steps below before merging; nothing lands on `main` automatically. Note that CI does not auto-trigger on the bot-created PR (GitHub token limitation); the same gates already ran inside the refresh workflow.
+The weekly GitHub Actions workflow (`.github/workflows/refresh-fixtures.yml`, Mondays 05:00 UTC, a change to the dated weekly close comparison on main, or manual dispatch) starts from `main`. It refreshes the market, fundamentals and event snapshots and appends forecast and thesis records. A maintainer reviews the resulting `chore/scheduled-fixture-refresh` pull request before merging.
+
+1. Before fetching data, `scripts/check-refresh-history.mjs` reads the existing refresh branch's two ledgers without checking out its code. A pending record must already be present in the same order on `main`. If the check fails, merge or reconcile the pending history before rerunning. Deleting the branch would discard that history.
+2. The event builder requires prices for every root and referenced benchmark in `instruments.json`, including RSP. It skips unconfirmed same-day bars and rejects series with no usable closes, duplicate or reversed dates, or an earlier final date than the previous series. A benchmark failure stops the run before any of the three event files are replaced. Other failed symbols retain their previous rows and retrieval date when available. Review the manifest for `carried-over` and `failed` entries.
+3. After generation, `node scripts/check-refresh-history.mjs --stage` verifies the base ledgers are still exact prefixes of their replacements. It permits only the Yahoo and fundamentals snapshots, the event prices, fundamentals and manifest, and the forecast and thesis ledgers. It rejects deletions, pre-staged files and unexpected changes, including changes to fixed research editions.
+4. Lint, type checking, tests, a keyless production build and release verification run against that staged version. Before pushing, the workflow verifies the committed Git tree matches the staged tree and uses `--force-with-lease` against the inspected remote commit. An intervening change to the pending branch stops the push.
+
+### Freshness and replay checks
+
+The research universe must share one completed New York session across all symbols, with more than 500 valid adjusted OHLCV bars each. The builder accepts the current session only when the vendor confirms its closing time has passed. For research and event prices the last completed bar may be at most five calendar days old on the exchange clock. Crypto must cover the previous UTC day. These are upper bounds that allow for weekends and holidays. A newer retrieval timestamp alone cannot establish freshness. A refresh cannot roll the last price date or the retrieval clock backwards.
+
+Equities and ETFs require adjusted closes. An empty quote summary with no numeric measurements counts as a failed request. The research builders stop before replacing their respective files on failure. The event builder records any non-benchmark carry-over in the manifest and preserves the original retrieval date.
+
+Forecast replay checks both interval endpoints in log-return space. The tolerance is `1e-7 × sqrt(horizon)`, matching the model's square-root scaling. The event builder rounds prices to four decimal places. At NVDA's $181.60 close on November 5, 2026, a single $0.0001 step is about 5.5e-7 in relative price. The December 7 refresh changed the one-session lower bound by about 5.8e-8 in log returns. The one-session tolerance is 0.001 basis points and applies only to numeric replay. The cutoff, prediction status, direction and probability must match exactly. Ledger hashes and append-only history checks remain exact.
+
+### Fixed research editions
+
+Scheduled refreshes deliberately leave `src/__fixtures__/research/` and the freight writing sample unchanged, even when a SEC contact secret is configured. `revision.json` pins that edition's information cutoff, and the app rejects retrievals newer than it. Running `research:refresh` alone against the published edition would break the build and make its PDF inconsistent.
+
+To publish a new edition, run `npm run research:refresh` explicitly with a valid `SEC_EDGAR_USER_AGENT`, review source definitions and changed conclusions, update the edition ID/date/cutoff in `src/data/research/revision.json`, review the separately maintained direct-source extracts, and regenerate the writing-sample data/PDF together. Run all normal checks and compare the rendered sample with the PDF before merging that dedicated edition change. A macro-only refresh also requires a new edition; it is not an exception to the cutoff rule.
 
 ## When to refresh
 

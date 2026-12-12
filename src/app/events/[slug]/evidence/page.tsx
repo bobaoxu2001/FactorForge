@@ -4,7 +4,7 @@ import { ClaimCard, EvidenceRefs, When } from "@/components/events/EventUI";
 import { Note, Panel } from "@/components/intel/ui";
 import { caseBySlug } from "@/data/events";
 import { TIER_LABEL } from "@/lib/events/sources";
-import { eventView } from "@/lib/events/view";
+import { caseAsOf, eventView } from "@/lib/events/view";
 
 export const generateMetadata = ({ params }: { params: Promise<{ slug: string }> }) => caseMetadata(params, "Evidence");
 
@@ -12,7 +12,8 @@ export default async function EventEvidencePage({ params }: { params: Promise<{ 
   const { slug } = await params;
   const c = caseBySlug(slug);
   if (!c) notFound();
-  const views = c.events.map((e) => eventView(e.id)).filter((v) => v !== null);
+  const asOf = caseAsOf(c);
+  const views = c.events.map((e) => eventView(e.id, asOf)).filter((v) => v !== null);
   const claims = views.flatMap((v) => v.claims);
   const sources = new Map(c.sources.map((s) => [s.id, s]));
   const timeline = c.events.flatMap((e) => e.timeline.map((t) => ({ ...t, event: e.title }))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -22,7 +23,7 @@ export default async function EventEvidencePage({ params }: { params: Promise<{ 
   return (
     <div className="space-y-5">
       <Note>
-        Each claim shows what kind of statement it is and how well it is sourced as of today. Verification is computed from the sources, never typed in: an official document stated first-hand confirms; two independent newsrooms corroborate; one report, or unnamed sourcing, stays reported; rewrites alone are rumour; a source that contradicts makes a claim disputed. Copies of one wire story count once. Texts are paraphrased; follow the links for the originals.
+        <strong>Evidence cutoff <When iso={asOf} />.</strong> Each claim shows its type and how well the available sources support it. A first-hand official document can confirm a claim. Independent reports can corroborate it, while copies of one wire story count once. Follow the source links to check the original wording.
       </Note>
 
       <Panel title="Evidence timeline" eyebrow="When things happened and when they became known" source="Case sources listed below; times shown in UTC (hover for the original offset).">

@@ -20,6 +20,7 @@ import {
   LineChart,
   Flame,
   Menu,
+  Newspaper,
   MessagesSquare,
   Network,
   PieChart,
@@ -37,7 +38,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import SearchCommand from "./SearchCommand";
 
 /** `match` is the path prefix that marks the item active, when it differs from where the link opens (a case opens on its brief but owns every case page). */
@@ -55,6 +56,7 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "Research cases",
     primary: true,
     items: [
+      { href: "/updates", label: "Market updates", icon: Newspaper },
       { href: "/events/ai-datacenter-shock/brief", match: "/events/ai-datacenter-shock", label: "AI data-center restrictions", icon: Zap },
       { href: "/events/binance-breach/brief", match: "/events/binance-breach", label: "Binance breach", icon: ShieldAlert },
       { href: "/research/freight", label: "Freight recovery", icon: Truck },
@@ -133,6 +135,31 @@ export default function Navigation({ persistenceAvailable = true }: { persistenc
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [currentDate, setCurrentDate] = useState("");
+  const drawer = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => { setOpen(false); }, [pathname]);
+
+  useEffect(() => {
+    const dialog = drawer.current;
+    if (!open || !dialog) return;
+    const button = trigger.current;
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const dismiss = () => setOpen(false);
+    const overflow = document.body.style.overflow;
+    // A modal dialog prevents tabbing into the page behind the drawer.
+    dialog.showModal();
+    close.current?.focus();
+    document.body.style.overflow = "hidden";
+    desktop.addEventListener("change", dismiss);
+    return () => {
+      desktop.removeEventListener("change", dismiss);
+      dialog.close();
+      document.body.style.overflow = overflow;
+      if (!desktop.matches) button?.focus({ preventScroll: true });
+    };
+  }, [open]);
 
   // Cached server HTML and the visitor's browser can be on different days.
   // Fill the local date after hydration so the initial render stays consistent.
@@ -171,7 +198,10 @@ export default function Navigation({ persistenceAvailable = true }: { persistenc
             type="button"
             className="grid h-9 w-9 place-items-center rounded-md border border-line text-ink lg:hidden"
             onClick={() => setOpen(true)}
+            ref={trigger}
             aria-label="Open navigation"
+            aria-haspopup="dialog"
+            aria-expanded={open}
           >
             <Menu className="h-4 w-4" />
           </button>
@@ -193,15 +223,26 @@ export default function Navigation({ persistenceAvailable = true }: { persistenc
       </header>
 
       {open && (
-        <div className="fixed inset-0 z-50 bg-ink/30 lg:hidden">
-          <div className="h-full w-[280px] border-r border-line bg-paper p-5">
+        <dialog
+          ref={drawer}
+          aria-label="Site navigation"
+          aria-modal="true"
+          onCancel={() => setOpen(false)}
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}
+          onKeyDown={(event) => {
+            // Let the global search shortcut take over the focus and scroll lock.
+            if (!event.nativeEvent.isComposing && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") setOpen(false);
+          }}
+          className="fixed inset-0 m-0 h-dvh max-h-none w-[min(320px,100vw)] max-w-none overflow-hidden border-0 bg-paper p-0 text-ink backdrop:bg-ink/30 lg:hidden"
+        >
+          <div className="flex h-full flex-col border-r border-line p-4">
             <div className="flex items-center justify-between">
-              <Brand />
-              <button className="text-ink-muted" onClick={() => setOpen(false)} aria-label="Close navigation">
+              <Brand onNavigate={() => setOpen(false)} />
+              <button ref={close} type="button" className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-ink/[0.04]" onClick={() => setOpen(false)} aria-label="Close navigation">
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <nav className="mt-8 max-h-[calc(100dvh-100px)] space-y-0.5 overflow-y-auto">
+            <nav className="mt-5 min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain">
               {startItems.map((item) => (
                 <MobileNavLink key={item.href} item={item} pathname={pathname} onNavigate={() => setOpen(false)} />
               ))}
@@ -212,7 +253,7 @@ export default function Navigation({ persistenceAvailable = true }: { persistenc
               ))}
             </nav>
           </div>
-        </div>
+        </dialog>
       )}
     </>
   );
@@ -246,7 +287,7 @@ function MobileNavLink({ item, pathname, onNavigate }: { item: NavItem; pathname
   const Icon = item.icon;
   const active = activeHref(pathname) === item.href;
   return (
-    <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className={`flex h-10 items-center gap-3 rounded-md px-3 text-[14px] ${active ? "bg-accent-soft font-medium text-ink" : "text-ink-muted"}`}>
+    <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className={`flex min-h-11 items-center gap-3 rounded-md px-3 text-[14px] ${active ? "bg-accent-soft font-medium text-ink" : "text-ink-muted"}`}>
       <Icon className="h-4 w-4" />
       {item.label}
       {item.tag && (
@@ -258,9 +299,9 @@ function MobileNavLink({ item, pathname, onNavigate }: { item: NavItem; pathname
   );
 }
 
-function Brand() {
+function Brand({ onNavigate }: { onNavigate?: () => void }) {
   return (
-    <Link href="/" className="flex items-center gap-3 px-3">
+    <Link href="/" onClick={onNavigate} className="flex min-w-0 items-center gap-3 px-3">
       <div className="brand-mark" aria-hidden="true">
         <span />
         <span />

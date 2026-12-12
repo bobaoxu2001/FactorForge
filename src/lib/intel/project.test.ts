@@ -6,9 +6,9 @@ import companies from "@/__fixtures__/research/freight/companies.json";
 import prices from "@/__fixtures__/research/freight/prices.json";
 import { FREIGHT_PROJECT } from "@/data/research/projects/freight";
 import { buildValuation } from "./companies";
-import { applyStaleness, validateEvidence } from "./evidence";
+import { applyStaleness, buildEvidence, validateEvidence } from "./evidence";
 import { buildMemoSections, memoMeta, memoToMarkdown } from "./memo";
-import { getResearchProject } from "./project";
+import { getResearchProject, getSnapshot, PROJECT_CONFIGS } from "./project";
 import type { CompanyFixture, MacroSeriesFixture, PriceFixture } from "./snapshot";
 import type { Evidence } from "./types";
 
@@ -16,6 +16,12 @@ const NOW = new Date("2026-11-01T12:00:00Z");
 const view = getResearchProject("freight", NOW)!;
 
 describe("research snapshot drift guards", () => {
+  it.each(["constructor", "toString", "__proto__"])("ignores inherited project names (%s)", (id) => {
+    expect(PROJECT_CONFIGS[id]).toBeUndefined();
+    expect(getSnapshot(id)).toBeNull();
+    expect(getResearchProject(id)).toBeNull();
+  });
+
   it("covers every configured KPI series with licensed, dated observations", () => {
     const fixtures = [...macro.series, cassLinehaul] as unknown as MacroSeriesFixture[];
     const series = new Map(fixtures.map((s) => [s.id, s]));
@@ -66,6 +72,20 @@ describe("research snapshot drift guards", () => {
 });
 
 describe("evidence integrity", () => {
+  it("attributes a mixed-provider calculation to its two actual inputs", () => {
+    // Exercise the attribution path without fabricating enough Cass history for a fit.
+    const residual = view.residuals[0];
+    const target = view.kpis.find((k) => k.kpi.id === residual.kpiId)!;
+    const fuel = view.kpis.find((k) => k.kpi.id === residual.fuelKpiId)!;
+    const direct = view.kpis.find((k) => k.kpi.id === "cass-linehaul")!;
+    const inputs = [{ ...target, source: direct.source }, fuel];
+    const result = buildEvidence(FREIGHT_PROJECT, inputs, [residual], []).evidence.find((e) => e.id.startsWith("EV-CALC-"))!;
+    expect(result.source.publisher).toContain(direct.source.publisher);
+    expect(result.source.publisher).toContain(fuel.source.publisher);
+    expect(result.location).toContain(direct.source.seriesId);
+    expect(result.location).toContain(fuel.source.seriesId);
+  });
+
   it("passes every integrity rule", () => {
     expect(view.evidenceIssues).toEqual([]);
   });

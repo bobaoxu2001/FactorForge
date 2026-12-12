@@ -1,3 +1,4 @@
+import { PriceCoverage } from "@/components/research/MarketRegimeBanner";
 import type { Metadata } from "next";
 import Link from "next/link";
 import StatusBadge from "@/components/badges/StatusBadge";
@@ -32,6 +33,8 @@ export default async function RadarPage() {
           </>
         }
       />
+
+      <PriceCoverage report={marketStress} />
 
       <PlainEnglish>
         Think of this as a talent scout for trading strategies. Each strategy is graded on how much it made,

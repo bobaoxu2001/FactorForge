@@ -7,7 +7,7 @@ import {
   type ModelPortfolioConstituent,
   type ModelPortfolioPerformance,
 } from "@/lib/quant/modelPortfolio";
-import { pct, pctPlain, num } from "@/lib/utils/format";
+import { pct, pctPlain, num, signedTone } from "@/lib/utils/format";
 
 /**
  * Width (4–100%) for a constituent's contribution bar, scaled by the largest
@@ -64,7 +64,7 @@ export default function ModelPortfolioCard({
   const spy = data.benchmarks.find((benchmark) => benchmark.symbol === "SPY");
   const qqq = data.benchmarks.find((benchmark) => benchmark.symbol === "QQQ");
   const returnTone = data.totalReturn >= 0 ? "positive" : "negative";
-  const excessTone = data.excessReturn >= 0 ? "positive" : "negative";
+  const excessTone = signedTone(data.excessReturn);
 
   if (variant === "compact") {
     return (

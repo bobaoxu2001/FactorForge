@@ -21,8 +21,9 @@ export function generateStaticParams() {
 }
 
 export async function generateMetadata({ params: paramsPromise }: { params: Promise<{ projectId: string; ticker: string }> }): Promise<Metadata> {
-  const params = await paramsPromise;
-  return { title: `${params.ticker.toUpperCase()} company research` };
+  const { projectId, ticker } = await paramsPromise;
+  const company = PROJECT_CONFIGS[projectId]?.companies.find((entry) => entry.ticker === ticker.toUpperCase());
+  return company ? { title: `${company.displayName} (${company.ticker})`, description: company.researchAngle } : {};
 }
 
 const DERIVATION_MARK: Record<string, string> = { "ytd-difference": "†", "fy-minus-9m": "‡" };

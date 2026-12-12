@@ -1,3 +1,4 @@
+import { CloseLink } from "@/components/events/EditionLinks";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -21,13 +22,14 @@ import DataSourceStatus from "@/components/research/DataSourceStatus";
 import EmptyState from "@/components/research/EmptyState";
 import StatusBadge from "@/components/badges/StatusBadge";
 import MethodologyCallout from "@/components/research/MethodologyCallout";
-import MarketRegimeBanner from "@/components/research/MarketRegimeBanner";
+import MarketRegimeBanner, { PriceCoverage } from "@/components/research/MarketRegimeBanner";
 import ModelPortfolioCard from "@/components/research/ModelPortfolioCard";
 import HotspotsSummaryCard from "@/components/hotspots/HotspotsSummaryCard";
 import StressInsightGrid from "@/components/research/StressInsightGrid";
 import SelloffMemoBlock from "@/components/research/SelloffMemoBlock";
 import { getResearchDataset } from "@/lib/research";
-import { sectorCount, sectorOf } from "@/data/watchlist";
+import { priceCoverage } from "@/lib/quant/marketStress";
+import { sectorOf } from "@/data/watchlist";
 import { pct, pctPlain, num, signedText, signedTone } from "@/lib/utils/format";
 import type { EquityPoint } from "@/types/backtest";
 import type { HistoricalPriceResult } from "@/types/market";
@@ -42,7 +44,7 @@ export const metadata = {
 };
 
 const modules = [
-  ["L0", "Data Layer", "Real Market Data", "Yahoo Finance OHLCV, adjusted-close metadata, and explicit fallback provenance.", "/data", Database],
+  ["L0", "Data Layer", "Market Data", "Daily OHLCV, price adjustments, coverage dates and source labels.", "/data", Database],
   ["L1", "Factor Layer", "Factor Discovery", "Momentum, volatility, trend, liquidity, and regime signals across the watchlist.", "/factors", Network],
   ["L2", "Strategy & Backtest", "AI Strategy Generation", "Rule logic, next-open execution assumptions, metrics, drawdown, and trades.", "/strategies", LineChart],
   ["L3", "Strategy Radar", "Radar Screening", "Composite ranking, rejection rules, and research gates for simulated observation.", "/radar", Radar],
@@ -51,23 +53,21 @@ const modules = [
   ["L6", "Public Track Record", "Shareable Receipt", "Ledger-backed paper performance for outside viewers. Simulation only.", "/track-record", Trophy],
 ] as const;
 
-const engineStrip = [
-  ["Yahoo Finance", "Live", Database],
-  ["Watchlist", "Synced", Network],
-  ["Market Data", "Adjusted", LineChart],
-  ["Factor Engine", "Online", BrainCircuit],
-  ["Backtest Engine", "Cost-aware", Target],
-  ["Radar Engine", "Scoring", Radar],
-] as const;
-
 export default async function HomePage() {
   const dataset = await getResearchDataset();
   const top = dataset.radarCandidates.slice(0, 4);
   const best = top[0];
   const priceResults = Object.values(dataset.pricesBySymbol);
-  const marketMovers = buildMarketMovers(priceResults);
-  const realCount = priceResults.filter((item) => !item.isFallback).length;
-  const fallbackCount = priceResults.length - realCount;
+  const { realCount, archivedCount, fallbackCount, staleCount, asOf } = dataset.marketStress;
+  const marketMovers = buildMarketMovers(priceResults, asOf);
+  const engineStrip = [
+    ["Provider series", String(realCount - archivedCount), Database],
+    ["Archived series", String(archivedCount), Network],
+    ["Synthetic series", String(fallbackCount), LineChart],
+    ["Stale series", String(staleCount), ShieldAlert],
+    ["Adjusted series", String(dataset.metadata.adjustedCount), Target],
+    ["Factors", `${dataset.factors.length} symbols`, BrainCircuit],
+  ] as const;
   const paper = dataset.paperObservations[0];
   const radarCandidateCount = dataset.radarCandidates.filter((item) => item.status === "radar candidate").length;
   const observingCount = dataset.radarCandidates.filter((item) => item.status === "continue observing").length;
@@ -75,9 +75,7 @@ export default async function HomePage() {
   const shortlistedCount = radarCandidateCount + observingCount;
   const avgScore = top.length > 0 ? Math.round(top.reduce((sum, item) => sum + item.score, 0) / top.length) : 0;
   const conc = dataset.signalConcentration;
-  const sectorBreadth = sectorCount();
-  const universeSize = priceResults.length;
-  // Real, engine-derived insights — market-summary prose + the live concentration finding.
+
   const aiInsights = [
     dataset.marketSummary.summary,
     dataset.marketSummary.risk,
@@ -87,6 +85,8 @@ export default async function HomePage() {
 
   return (
     <div className="mx-auto max-w-[1760px] space-y-5">
+      <CloseLink />
+      <PriceCoverage report={dataset.marketStress} />
       <section className="hero-shell p-6 md:p-8">
         <div className="relative grid gap-6 xl:grid-cols-[0.9fr_1.1fr] xl:items-stretch">
           <div>
@@ -98,7 +98,7 @@ export default async function HomePage() {
               Factor discovery, backtests, and market-stress research in one AI quant lab.
             </h1>
             <p className="mt-5 max-w-2xl text-[15px] leading-7 text-ink-muted">
-              FactorForge is an AI-powered stock strategy research platform for factor discovery, cost-aware backtesting, market-stress analysis, hotspot monitoring, and simulated model-portfolio observation — with every number computed from real OHLCV and clearly labeled when it falls back.
+              FactorForge is an AI-powered stock strategy research platform for factor discovery, cost-aware backtesting, market-stress analysis, hotspot monitoring, and simulated model-portfolio observation. Check the source dates before comparing results.
             </p>
             <p className="mt-3 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
               Research only. No order execution, no live trading, no investment advice — a transparent lab for inspecting quant evidence, not a trading account.
@@ -147,7 +147,7 @@ export default async function HomePage() {
               <EvidencePill label="Real or clearly labeled fallback data" />
               <EvidencePill label="No order execution" tone="amber" />
               <EvidencePill label="No live trading" tone="amber" />
-              <EvidencePill label="CI + 229 tests" />
+              <EvidencePill label="Automated regression tests" />
               <EvidencePill label="Contributor-ready" tone="green" />
             </div>
             <div className="mt-6 rounded-lg border border-amber-600/18 bg-amber-300/[0.045] p-4">
@@ -157,10 +157,10 @@ export default async function HomePage() {
               </p>
             </div>
           </div>
-          <LiveResearchCase candidate={best} fallbackCount={fallbackCount} />
+          <ResearchCase candidate={best} market={best ? dataset.pricesBySymbol[best.result.symbol] : undefined} />
         </div>
         <div className="relative mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-          <HeroStat label="Real data" value={`${realCount}/${priceResults.length}`} detail="active sources" />
+          <HeroStat label="Observed series" value={`${realCount}/${priceResults.length}`} detail={`${archivedCount} archived · ${staleCount} stale`} />
           <HeroStat label="Independent bets" value={conc ? `~${conc.effectiveStrategies.toFixed(1)}` : "—"} detail={conc ? `of ${conc.strategyCount} screened` : "mega-cap + ETFs"} />
           <HeroStat label="Radar candidates" value={String(radarCandidateCount)} detail="rule-screened" />
           <HeroStat label="Paper watch" value={String(dataset.paperObservations.length)} detail="simulation only" />
@@ -182,7 +182,7 @@ export default async function HomePage() {
           {([
             ["See the receipts", "Model portfolio vs SPY/QQQ since May — simulated, deterministic, fully labeled.", "/track-record", Trophy],
             ["Inspect a strategy", "Open a backtest end to end: signals, next-open fills, costs, drawdown, and trades.", "/strategies", LineChart],
-            ["Read the market", "AI-style memo and hotspot signals built from live factor breadth, not vibes.", "/ai-market", BrainCircuit],
+            ["Read the market", "Review the market memo and themes alongside measured factor breadth.", "/ai-market", BrainCircuit],
             ["Build a portfolio", "Combine ranked strategies and watch diversification and concentration diagnostics.", "/portfolio", PieChart],
           ] as const).map(([title, copy, href, Icon]) => (
             <Link
@@ -205,7 +205,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <MarketRegimeBanner report={dataset.marketStress} />
+      <MarketRegimeBanner report={dataset.marketStress} showCoverage={false} />
 
       <ModelPortfolioCard
         data={dataset.modelPortfolio}
@@ -222,12 +222,12 @@ export default async function HomePage() {
       <section className="card p-4">
         <SectionHeader title="How This Works" label="Compact evidence pipeline for visitors" href="/reports" compact />
         <div className="mt-1 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {["1. Fetch real OHLCV", "2. Build factors", "3. Generate signals", "4. Run backtest", "5. Score radar", "6. Observe in paper"].map((step, index) => (
+          {["1. Load OHLCV", "2. Build factors", "3. Generate signals", "4. Run backtest", "5. Score radar", "6. Observe in paper"].map((step, index) => (
             <div key={step} className="rounded-md border border-line bg-ink/[0.035] p-3">
               <div className="text-[12px] font-semibold text-ink">{step}</div>
               <p className="mt-1 text-[11.5px] leading-relaxed text-ink-muted">
                 {[
-                  "Yahoo Finance daily bars with provider and fallback metadata.",
+                  "Daily bars from data providers, archives or labeled synthetic series.",
                   "Momentum, volatility, volume, RSI, and trend breadth snapshots.",
                   "Rule-based VCP, ATR breakout, pullback, EMA continuation, and rotation logic.",
                   "Next-open fills, fees, slippage, stops, drawdown, and trade logs.",
@@ -253,7 +253,7 @@ export default async function HomePage() {
       />
 
       <section className="space-y-3">
-        <SectionHeader title="6-Layer Research Architecture" label="Production workflow map" href="/reports" />
+        <SectionHeader title="Research Architecture" label="Production workflow map" href="/reports" />
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-7">
           {modules.map(([layer, label, title, description, href, Icon], index) => (
             <div key={href} className="relative">
@@ -263,7 +263,7 @@ export default async function HomePage() {
                 title={title}
                 description={description}
                 href={href}
-                status={index === 0 ? `${realCount} real · ${fallbackCount} fallback` : "Operational"}
+                status={index === 0 ? `${realCount} observed · ${fallbackCount} synthetic` : "Operational"}
                 metric={index === 1 ? `${dataset.factors.length} symbols` : index === 2 ? `${dataset.strategyResults.length} models` : index === 3 ? `${radarCandidateCount} candidates` : undefined}
                 icon={Icon}
               />
@@ -418,7 +418,7 @@ export default async function HomePage() {
       </section>
 
       <section className="card p-4">
-        <SectionHeader title="AI Market Insight — Stress Lens" label="Regime-aware research cards derived from live factor and backtest evidence" href="/ai-market" />
+        <SectionHeader title="AI Market Insight — Stress Lens" label="Regime-aware research cards derived from factor and backtest evidence" href="/ai-market" />
         <div className="mt-2 px-0">
           <StressInsightGrid cards={dataset.stressInsights} />
         </div>
@@ -439,7 +439,7 @@ export default async function HomePage() {
                 </div>
                 <div>
                   <div className="text-[13px] font-semibold text-ink">Insight {index + 1}</div>
-                  <div className="mt-0.5 text-[12px] text-ink-muted">Derived from live metrics</div>
+                  <div className="mt-0.5 text-[12px] text-ink-muted">Based on available bars</div>
                 </div>
               </div>
               <p className="mt-3 text-[12.5px] leading-relaxed text-ink-muted">{detail}</p>
@@ -496,19 +496,20 @@ function EvidencePill({ label, tone = "blue" }: { label: string; tone?: "blue" |
   );
 }
 
-function LiveResearchCase({ candidate, fallbackCount }: { candidate: RadarCandidate | undefined; fallbackCount: number }) {
-  if (!candidate) {
+function ResearchCase({ candidate, market }: { candidate?: RadarCandidate; market?: HistoricalPriceResult }) {
+  if (!candidate || !market) {
     return (
       <div className="rounded-lg border border-accent/20 bg-accent/[0.045] p-5">
-        <EmptyState title="No radar evidence yet" message="A live research case — symbol, signals, backtest, and verdict — renders here as soon as the pipeline has usable OHLCV data." action={{ href: "/data", label: "Check data sources" }} />
+        <EmptyState title="No radar evidence yet" message="The research case appears when the pipeline has usable OHLCV history." action={{ href: "/data", label: "Check data sources" }} />
       </div>
     );
   }
 
   const result = candidate.result;
+  const coverage = priceCoverage(market);
   const latestEquity = result.equityCurve[result.equityCurve.length - 1]?.equity ?? result.assumptions.initialCapital;
   const caseSteps = [
-    ["01", "Fetch", `${result.symbol} · 3Y Yahoo OHLCV`],
+    ["01", "Fetch", `${result.symbol} · ${market.prices.length} daily bars`],
     ["02", "Signal", `${result.signals.length} rule-generated signals`],
     ["03", "Backtest", "Next-open fills, fees, slippage, stops"],
     ["04", "Decide", `${candidate.status} · score ${candidate.score}`],
@@ -519,16 +520,16 @@ function LiveResearchCase({ candidate, fallbackCount }: { candidate: RadarCandid
       <div className="absolute inset-x-5 top-1/2 h-px bg-gradient-to-r from-transparent via-accent/24 to-transparent" />
       <div className="relative flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="text-[11px] text-accent/80">Live research case</div>
+          <div className="text-[11px] text-accent/80">Backtest case</div>
           <div className="mt-2 flex flex-wrap items-end gap-3">
             <div className="num text-[60px] font-semibold leading-none tracking-[-0.07em] text-ink md:text-[82px]">{result.symbol}</div>
             <div className="pb-2">
               <div className="text-[15px] font-semibold text-ink">{result.strategyName}</div>
-              <div className="mt-1 text-[12px] text-ink-muted">{result.dataStatus.provider} · {result.dataStatus.isFallback ? "fallback labeled" : "real market data"}</div>
+              <div className="mt-1 text-[12px] text-ink-muted">{market.provider}{coverage.lastDate && ` · last bar ${coverage.lastDate}`}</div>
             </div>
           </div>
         </div>
-        <StatusBadge status={fallbackCount === 0 ? "real data active" : `${fallbackCount} fallback labeled`} />
+        <StatusBadge status={`${coverage.label}${coverage.stale ? " · stale" : ""}`} />
       </div>
 
       <div className="relative mt-5 rounded-lg border border-accent/16 bg-panel2 p-4">
@@ -585,11 +586,12 @@ function HeroCurve({ data }: { data: EquityPoint[] }) {
   const sampled = data.filter((_, index) => index % Math.max(1, Math.floor(data.length / 80)) === 0 || index === data.length - 1);
   const values = sampled.map((point) => point.equity);
   const benchmarkValues = sampled.map((point) => point.benchmarkEquity);
-  const allValues = [...values, ...benchmarkValues];
+  const allValues = [...values, ...benchmarkValues.filter((value) => value !== null)];
   const min = Math.min(...allValues);
   const max = Math.max(...allValues);
   const range = max - min || 1;
-  const toPoints = (series: number[]) => series.map((value, index) => {
+  const toPoints = (series: (number | null)[]) => series.flatMap((value, index) => {
+    if (value === null) return [];
     const x = (index / Math.max(series.length - 1, 1)) * 1000;
     const y = 260 - ((value - min) / range) * 220;
     return `${x},${y}`;
@@ -627,7 +629,11 @@ function HeroCurve({ data }: { data: EquityPoint[] }) {
       </svg>
       <div className="mt-1 flex items-center justify-between text-[11px] text-ink-soft">
         <span>Strategy equity</span>
-        <span>Dashed line = benchmark</span>
+        <span>{benchmarkValues.every((v) => v === null)
+          ? "Benchmark unavailable"
+          : benchmarkValues[0] === null || benchmarkValues.at(-1) === null
+            ? "Dashed benchmark covers part of this period"
+            : "Dashed line = benchmark"}</span>
       </div>
     </div>
   );
@@ -637,11 +643,13 @@ interface MarketMover {
   symbol: string;
   oneDay: number;
   fiveDay: number;
-  isFallback: boolean;
+  date: string;
 }
 
-function buildMarketMovers(results: HistoricalPriceResult[]): MarketMover[] {
+function buildMarketMovers(results: HistoricalPriceResult[], asOf: string | null): MarketMover[] {
+  if (!asOf) return [];
   return results
+    .filter((item) => !item.isFallback && item.prices.at(-1)?.date === asOf)
     .map((result) => {
       const prices = result.prices;
       const last = prices[prices.length - 1];
@@ -652,7 +660,7 @@ function buildMarketMovers(results: HistoricalPriceResult[]): MarketMover[] {
         symbol: result.symbol,
         oneDay: last.close / previous.close - 1,
         fiveDay: last.close / fiveAgo.close - 1,
-        isFallback: result.isFallback,
+        date: last.date,
       };
     })
     .filter((item): item is MarketMover => item !== null)
@@ -663,8 +671,7 @@ function MarketPerformancePanel({ movers }: { movers: MarketMover[] }) {
   const maxAbs = Math.max(...movers.map((item) => Math.abs(item.fiveDay)), 0.01);
   const bestOneDay = [...movers].sort((a, b) => b.oneDay - a.oneDay)[0];
   const bestFiveDay = movers[0];
-  const fallbackCount = movers.filter((item) => item.isFallback).length;
-  const sectorsCovered = sectorCount();
+  const sectorsCovered = new Set(movers.map((mover) => sectorOf(mover.symbol)).filter(Boolean)).size;
   // movers is sorted by 5D desc. Show the 6 strongest + 4 weakest so the panel
   // stays compact while still surfacing both leaders and laggards across sectors.
   const topMovers = movers.length > 12
@@ -675,16 +682,16 @@ function MarketPerformancePanel({ movers }: { movers: MarketMover[] }) {
     <section className="card p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="panel-title">Sector-Diversified Market Pulse</div>
-          <div className="mt-0.5 text-[11px] text-ink-soft">{movers.length} US names across {sectorsCovered} sectors, calculated from latest OHLCV close data</div>
+          <div className="panel-title">Market moves</div>
+          <div className="mt-0.5 text-[11px] text-ink-soft">Only observed series ending on the latest date qualify. Returns use each symbol’s prior available bars.</div>
         </div>
-        <StatusBadge status={fallbackCount === 0 ? "real data active" : `${fallbackCount} fallback labeled`} />
+        <StatusBadge status={bestFiveDay?.date ?? "No comparable bars"} />
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
         <HeroStat label="Top 1D move" value={bestOneDay ? `${bestOneDay.symbol} ${pct(bestOneDay.oneDay)}` : "N/A"} detail="latest close vs prior close" />
         <HeroStat label="Top 5D move" value={bestFiveDay ? `${bestFiveDay.symbol} ${pct(bestFiveDay.fiveDay)}` : "N/A"} detail="latest close vs 5 sessions ago" />
-        <HeroStat label="Universe" value={String(movers.length)} detail={`${sectorsCovered} sectors · single-name + ETF benchmarks`} />
-        <HeroStat label="Fallback" value={String(fallbackCount)} detail="always disclosed" />
+        <HeroStat label="Eligible series" value={String(movers.length)} detail="same end date" />
+        <HeroStat label="Sectors" value={String(sectorsCovered)} detail="within the comparison" />
       </div>
       <div className="mt-5 overflow-x-auto pb-1">
         <div className="min-w-[520px]">
@@ -716,7 +723,7 @@ function MarketPerformancePanel({ movers }: { movers: MarketMover[] }) {
       </div>
       {movers.length > topMovers.length && (
         <div className="mt-3 text-[11px] text-ink-soft">
-          Showing the {topMovers.length} largest 5-day movers of {movers.length} names. Full table on the{" "}
+          Showing the six highest and four lowest 5-day returns among {movers.length} names. Check coverage on the{" "}
           <Link href="/data" className="text-accent hover:text-accent">Data</Link> page.
         </div>
       )}

@@ -1,28 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { unlinkSync, existsSync, mkdirSync } from "node:fs";
-import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { closeDb } from "@/lib/persistence/db";
 
-// Use a per-test database so writes don't pollute the dev cache.
-const TEST_DB = path.join(process.cwd(), ".cache", "factorforge-users-test.db");
 const BCRYPT_TEST_TIMEOUT_MS = 15000;
 
 describe("users + watchlist persistence", () => {
-  beforeEach(() => {
-    if (existsSync(TEST_DB)) unlinkSync(TEST_DB);
-    if (!existsSync(path.dirname(TEST_DB))) mkdirSync(path.dirname(TEST_DB), { recursive: true });
-  });
-
-  afterEach(() => {
-    if (existsSync(TEST_DB)) unlinkSync(TEST_DB);
-  });
-
-  // We can't easily redirect the db path without refactoring; instead these
-  // tests share the production .cache db. To keep them deterministic, each
-  // user uses a unique randomly suffixed username.
+  // Closing the in-memory connection gives each test a new schema.
+  afterEach(closeDb);
 
   it("hashes passwords with bcrypt and rejects wrong password", async () => {
     const { createUser, verifyCredentials, AuthError } = await import("./users");
-    const username = `t_${Math.random().toString(36).slice(2, 10)}`;
+    const username = "test_user";
     const user = await createUser(username, "correct-horse-staple");
     expect(user.username).toBe(username.toLowerCase());
 
@@ -36,7 +23,7 @@ describe("users + watchlist persistence", () => {
 
   it("rejects username collisions", async () => {
     const { createUser, AuthError } = await import("./users");
-    const username = `t_${Math.random().toString(36).slice(2, 10)}`;
+    const username = "test_user";
     await createUser(username, "password123");
     await expect(createUser(username, "another-password")).rejects.toMatchObject({
       code: "username_taken",
@@ -46,13 +33,13 @@ describe("users + watchlist persistence", () => {
 
   it("rejects weak passwords", async () => {
     const { createUser } = await import("./users");
-    const username = `t_${Math.random().toString(36).slice(2, 10)}`;
+    const username = "test_user";
     await expect(createUser(username, "short")).rejects.toMatchObject({ code: "weak_password" });
   });
 
   it("rejects passwords beyond the bcrypt 72-byte limit", async () => {
     const { createUser } = await import("./users");
-    const username = `t_${Math.random().toString(36).slice(2, 10)}`;
+    const username = "test_user";
     await expect(createUser(username, "a".repeat(73))).rejects.toMatchObject({ code: "weak_password" });
   });
 
@@ -73,7 +60,7 @@ describe("users + watchlist persistence", () => {
 
   it("accepts usernames with allowed separators", async () => {
     const { createUser } = await import("./users");
-    const username = `ok.user-name_${Math.random().toString(36).slice(2, 6)}`;
+    const username = "ok.user-name_1";
     const user = await createUser(username, "password123");
     expect(user.username).toBe(username.toLowerCase());
   }, BCRYPT_TEST_TIMEOUT_MS);
@@ -83,7 +70,7 @@ describe("users + watchlist persistence", () => {
     const { addSymbolToWatchlist, getWatchlistFor, removeSymbolFromWatchlist } = await import(
       "@/lib/persistence/watchlist"
     );
-    const username = `t_${Math.random().toString(36).slice(2, 10)}`;
+    const username = "test_user";
     const user = await createUser(username, "password123");
 
     expect(getWatchlistFor(user.id)).toEqual([]);
@@ -111,8 +98,8 @@ describe("users + watchlist persistence", () => {
   it("user A cannot see user B's watchlist", async () => {
     const { createUser } = await import("./users");
     const { addSymbolToWatchlist, getWatchlistFor } = await import("@/lib/persistence/watchlist");
-    const userA = await createUser(`a_${Math.random().toString(36).slice(2, 10)}`, "password123");
-    const userB = await createUser(`b_${Math.random().toString(36).slice(2, 10)}`, "password123");
+    const userA = await createUser("user_a", "password123");
+    const userB = await createUser("user_b", "password123");
     addSymbolToWatchlist(userA.id, "NVDA");
     addSymbolToWatchlist(userB.id, "TSLA");
     const aList = getWatchlistFor(userA.id).map((r) => r.symbol);

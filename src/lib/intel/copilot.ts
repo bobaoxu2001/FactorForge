@@ -132,7 +132,7 @@ export function deterministicAnswer(view: ResearchProjectView, req: CopilotReque
   };
   switch (req.task) {
     case "research-plan": {
-      out.facts.push(s(`Research question: ${config.researchQuestion}`));
+      out.interpretation.push(s(`Research question: ${config.researchQuestion}`));
       config.objectives.forEach((o) => out.interpretation.push(s(`Objective: ${o}`)));
       view.kpis.slice(0, 8).forEach((k) => push(out.facts, claimOf(view, `EV-KPI-${k.kpi.id}`)));
       config.hypotheses.forEach((h) => out.hypotheses.push(s(`${h.id} ${h.title}: ${h.statement}`)));
@@ -220,7 +220,7 @@ export function deterministicAnswer(view: ResearchProjectView, req: CopilotReque
       const analysis = analyzeNotes(text);
       analysis.flags.forEach((f) => out.warnings.push(`${f.kind}: ${f.message}`));
       for (const t of analysis.themes) out.interpretation.push(s(`${t.label}: direction ${t.direction}. "${t.sentences[0]}"`));
-      for (const i of analysis.indicators) out.calculations.push(s(`Reported indicator ${i.value}: "${i.context}"`));
+      for (const i of analysis.indicators) out.interpretation.push(s(`Reported indicator (unverified) ${i.value}: "${i.context}"`));
       for (const c of contradictionsWithHypotheses(analysis)) {
         out.hypotheses.push(s(`Notes on ${c.theme} point ${c.observed}, against ${c.hypothesisId}'s expectation (${c.expected}): "${c.sentence}"`));
       }
@@ -286,7 +286,7 @@ export function buildModelPayload(view: ResearchProjectView, req: CopilotRequest
   return JSON.stringify({
     project: { title: view.config.title, question: view.config.researchQuestion, asOf: view.asOf },
     task: req.task,
-    question: req.question?.slice(0, MAX_QUESTION_CHARS),
+    question: req.question ? redactPersonalData(req.question).slice(0, MAX_QUESTION_CHARS) : undefined,
     focus: { hypothesisId: req.hypothesisId, ticker: req.ticker, stakeholderId: req.stakeholderId },
     hypothesisOutcomes: view.hypotheses.map((h) => ({ id: h.id, title: h.title, overall: h.overall, tests: h.tests.map((t) => ({ description: t.description, outcome: t.outcome, detail: t.detail, evidenceIds: t.evidenceIds })) })),
     evidence: retrieved.map((e) => ({ id: e.id, claim: e.claim, excerpt: e.excerpt?.slice(0, 400), publisher: e.source.publisher, observed: e.observationPeriod?.end, status: e.status, origin: e.origin, stance: e.stance, stanceReasons: e.stanceReasons })),
@@ -304,15 +304,15 @@ export function boostIdsFor(view: ResearchProjectView, req: CopilotRequest): str
 }
 
 export function requestScreen(req: CopilotRequest): { blockAi: boolean; warnings: string[] } {
-  if (!req.text) return { blockAi: false, warnings: [] };
-  const flags = screenText(req.text);
-  const mnpi = flags.some((f) => f.kind === "mnpi-language");
+  const flags = [...screenText(req.question ?? ""), ...screenText(req.text ?? "")];
+  const restricted = flags.some((f) => f.kind === "mnpi-language" || f.kind === "confidentiality");
+  const needsConsent = Boolean(req.text) && !req.allowAi;
   return {
-    blockAi: mnpi || !req.allowAi,
+    blockAi: restricted || needsConsent,
     warnings: [
       ...flags.map((f) => `${f.kind}: ${f.message}`),
-      ...(mnpi ? ["Possible MNPI language detected. The text was analysed locally only and NOT sent to an AI model."] : []),
-      ...(!req.allowAi ? ["Your text was analysed deterministically on the server and not sent to an AI model (opt-in not given)."] : []),
+      ...(restricted ? ["Possible MNPI or confidential language detected. This request was processed on the server and NOT sent to an AI model."] : []),
+      ...(needsConsent ? ["Your text was analysed deterministically on the server and not sent to an AI model (opt-in not given)."] : []),
     ],
   };
 }

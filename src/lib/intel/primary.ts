@@ -142,8 +142,8 @@ export interface NoteAnalysis {
 
 export function splitSentences(text: string): string[] {
   return text
-    .replace(/\s+/g, " ")
-    .split(/(?<=[.!?;])\s+|\n+/)
+    .replace(/[^\S\r\n]+/g, " ")
+    .split(/(?<=[.!?;])\s+|[\r\n]+/)
     .map((s) => s.trim())
     .filter((s) => s.length > 3);
 }
@@ -208,10 +208,12 @@ export function contradictionsWithHypotheses(analysis: NoteAnalysis): NoteContra
   return out;
 }
 
+type Agreement = "agree" | "disagree" | "single-source" | "inconclusive";
+
 /** Cross-source comparison: per theme, which notes say up vs down. */
 export function crossSourceAgreement(
   notes: Array<{ id: string; label: string; analysis: NoteAnalysis }>,
-): Array<{ theme: ThemeId; label: string; up: string[]; down: string[]; mixed: string[]; agreement: "agree" | "disagree" | "single-source" }> {
+): Array<{ theme: ThemeId; label: string; up: string[]; down: string[]; mixed: string[]; agreement: Agreement }> {
   return (Object.keys(THEMES) as ThemeId[])
     .map((theme) => {
       const up: string[] = [];
@@ -225,7 +227,10 @@ export function crossSourceAgreement(
         else mixed.push(note.label);
       }
       const sources = up.length + down.length + mixed.length;
-      const agreement: "agree" | "disagree" | "single-source" = sources <= 1 ? "single-source" : up.length > 0 && down.length > 0 ? "disagree" : "agree";
+      const agreement: Agreement = sources <= 1 ? "single-source"
+        : up.length && down.length ? "disagree"
+        : up.length + down.length < 2 ? "inconclusive"
+        : "agree";
       return { theme, label: THEMES[theme].label, up, down, mixed, agreement };
     })
     .filter((row) => row.up.length + row.down.length + row.mixed.length > 0);

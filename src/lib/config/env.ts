@@ -11,6 +11,9 @@
  * point refuse to boot a misconfigured production process.
  */
 
+import { configuredSessionPassword, MIN_SESSION_PASSWORD_LENGTH } from "./sessionPassword";
+import { getRateLimitCredentials } from "./rateLimitCredentials";
+
 const VALID_LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
 export interface EnvFeatures {
@@ -38,7 +41,7 @@ export interface EnvValidation {
 
 type EnvLike = Record<string, string | undefined>;
 
-export const MIN_SESSION_PASSWORD_LENGTH = 32;
+export { MIN_SESSION_PASSWORD_LENGTH };
 
 export function validateEnv(env: EnvLike = process.env): EnvValidation {
   const nodeEnv = env.NODE_ENV ?? "development";
@@ -46,14 +49,13 @@ export function validateEnv(env: EnvLike = process.env): EnvValidation {
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  const sessionPassword = env.SESSION_PASSWORD ?? "";
-  const sessionConfigured = sessionPassword.length >= MIN_SESSION_PASSWORD_LENGTH;
+  const sessionConfigured = configuredSessionPassword(env.SESSION_PASSWORD);
   if (isProduction && !sessionConfigured) {
     errors.push(
       `SESSION_PASSWORD must be set to a random string of at least ${MIN_SESSION_PASSWORD_LENGTH} characters in production`,
     );
   } else if (!sessionConfigured) {
-    warnings.push("SESSION_PASSWORD unset — using the insecure dev default. Set it before deploying.");
+    warnings.push("SESSION_PASSWORD missing or invalid — using the insecure dev default. Set it before deploying.");
   }
 
   const logLevel = env.LOG_LEVEL?.toLowerCase();
@@ -63,10 +65,7 @@ export function validateEnv(env: EnvLike = process.env): EnvValidation {
 
   // A shared rate-limit store needs both a REST URL and token. Accept either the
   // Upstash or the Vercel-KV env-var names (same REST protocol).
-  const distributedRateLimit = Boolean(
-    (env.UPSTASH_REDIS_REST_URL ?? env.KV_REST_API_URL) &&
-      (env.UPSTASH_REDIS_REST_TOKEN ?? env.KV_REST_API_TOKEN),
-  );
+  const distributedRateLimit = getRateLimitCredentials(env) !== null;
   const alpacaKey = Boolean(env.ALPACA_PAPER_API_KEY_ID);
   const alpacaSecret = Boolean(env.ALPACA_PAPER_API_SECRET);
 

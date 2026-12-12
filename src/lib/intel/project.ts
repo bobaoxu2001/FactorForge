@@ -65,14 +65,17 @@ const SNAPSHOTS: Record<string, ResearchSnapshot> = {
   },
 };
 
-export const PROJECT_CONFIGS: Record<string, ResearchProjectConfig> = Object.fromEntries(RESEARCH_PROJECTS.map((p) => [p.id, p]));
+// Metadata and page callers also index this registry directly with route params.
+export const PROJECT_CONFIGS: Record<string, ResearchProjectConfig> = Object.assign(
+  Object.create(null), Object.fromEntries(RESEARCH_PROJECTS.map((p) => [p.id, p])),
+);
 
 export function listProjectIds(): string[] {
   return Object.keys(PROJECT_CONFIGS);
 }
 
 export function getSnapshot(projectId: string): ResearchSnapshot | null {
-  return SNAPSHOTS[projectId] ?? null;
+  return Object.hasOwn(SNAPSHOTS, projectId) ? SNAPSHOTS[projectId] : null;
 }
 
 function parseReleaseDate(text: string | null): string | null {
@@ -185,7 +188,7 @@ const cache = new Map<string, ResearchProjectView>();
 
 export function getResearchProject(projectId: string, now?: Date): ResearchProjectView | null {
   const config = PROJECT_CONFIGS[projectId];
-  const snapshot = SNAPSHOTS[projectId];
+  const snapshot = getSnapshot(projectId);
   if (!config || !snapshot) return null;
   // A published work sample is a fixed research edition, not a visitor-clock date.
   const effectiveNow = now ?? new Date(snapshot.revision?.informationCutoff ?? snapshot.manifest.builtAt);

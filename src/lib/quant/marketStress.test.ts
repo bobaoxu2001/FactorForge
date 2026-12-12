@@ -3,6 +3,7 @@ import type { BacktestResult, EquityPoint } from "@/types/backtest";
 import type { FactorSnapshot, HistoricalPriceResult } from "@/types/market";
 import {
   buildMarketStressReport,
+  buildPaperStressObservation,
   buildStressInsightCards,
   buildStrategyStressDiagnostics,
 } from "./marketStress";
@@ -129,6 +130,15 @@ function deepDrawdownResult(): BacktestResult {
 }
 
 describe("buildStrategyStressDiagnostics", () => {
+  it("leaves unavailable relative drawdown and trailing excess unscored", () => {
+    const strategy = deepDrawdownResult();
+    strategy.equityCurve.at(-1)!.benchmarkEquity = null;
+    const diag = buildStrategyStressDiagnostics(strategy, buildMarketStressReport({}, []), 70);
+    expect(diag.benchmarkRelativeDrawdown).toBeNull();
+    expect(diag.recentReturnVsBenchmark).toBeNull();
+    expect(Number.isFinite(diag.stressAdjustedScore)).toBe(true);
+  });
+
   it("flags a deep-drawdown strategy as under stress and discounts its stress score", () => {
     const prices = { AAA: makePrices("AAA", downSeries()) };
     const report = buildMarketStressReport(prices, [factor("AAA", { momentum20d: -0.05, volatility20d: 0.5 })]);
@@ -139,4 +149,21 @@ describe("buildStrategyStressDiagnostics", () => {
     expect(diag.stressAdjustedScore).toBeLessThanOrEqual(70);
     expect(diag.stopLossTriggers).toBe(1);
   });
+});
+
+it("adds last-bar dollar changes and separately averages each valid strategy return", () => {
+  const observation = (start: number, end: number) => {
+    const result = deepDrawdownResult();
+    result.equityCurve.at(-2)!.equity = start;
+    result.equityCurve.at(-1)!.equity = end;
+    return { result, status: "active", score: 70, simulatedReturn: 0 };
+  };
+  const report = buildMarketStressReport({}, []);
+  const sample = buildPaperStressObservation(report, [observation(100, 120), observation(400, 360)]);
+  expect(sample.todaySimulatedPnl).toBe(-20);
+  expect(sample.todaySimulatedReturn).toBeCloseTo(0.05, 10);
+  const zero = buildPaperStressObservation(report, [observation(100, 0)]);
+  expect(zero.todaySimulatedPnl).toBe(-100);
+  expect(zero.todaySimulatedReturn).toBe(-1);
+  expect(buildPaperStressObservation(report, [])).toMatchObject({ todaySimulatedPnl: null, todaySimulatedReturn: null });
 });

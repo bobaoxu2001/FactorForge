@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { HistoricalPriceResult, MarketPrice } from "@/types/market";
 import type { StrategyDefinition } from "@/types/strategy";
+import { buildBacktestCacheKey } from "@/lib/persistence/backtestCache";
 import { runLongOnlyBacktest } from "./backtest";
 
 const strategy: StrategyDefinition = {
@@ -80,7 +81,12 @@ describe("runLongOnlyBacktest", () => {
     expect(result.trades[0].entryPrice).toBe(100.1);
     expect(result.trades[0].exitPrice).toBe(109.89);
     expect(result.trades[0].fees).toBe(2);
-    expect(result.trades[0].pnl).toBeGreaterThan(0);
+    const { shares, pnl, returnPct, slippage } = result.trades[0];
+    expect(slippage).toBeCloseTo(shares * (0.1 + 0.11), 8);
+    expect(pnl).toBeCloseTo(shares * (109.89 - 100.1) - 2, 8);
+    expect(returnPct).toBeCloseTo(pnl / (shares * 100.1 + 1), 8);
+    expect(result.equityCurve.at(-1)?.equity).toBeCloseTo(1_000 + pnl, 8);
+    expect(result.metrics.benchmarkReturn).toBeCloseTo(0.05, 8);
   });
 
   it("fills a stop at the next open, paying an overnight gap through the stop", () => {
@@ -122,5 +128,51 @@ describe("runLongOnlyBacktest", () => {
     const open = runLongOnlyBacktest(strategy, lastBarBreach, lastBarBreach, plans.slice(0, 2), config);
     expect(open.trades).toHaveLength(0);
     expect(open.equityCurve.at(-1)?.positionValue).toBe(10 * 90);
+  });
+});
+
+function datedMarket(entries: [number, number][]) {
+  return market(entries.map(([day, close]) => ({
+    date: `2024-01-${String(day).padStart(2, "0")}`, open: close, high: close, low: close, close, volume: 100,
+  })));
+}
+
+describe("benchmark valuation on the strategy calendar", () => {
+  const target = datedMarket([[3, 100], [5, 110], [6, 115], [8, 120]]);
+  const run = (benchmark: HistoricalPriceResult) => runLongOnlyBacktest(strategy, target, benchmark, [], { initialCapital: 1_000 });
+
+  it("rebases at the strategy start and uses the latest observed close before each interior gap", () => {
+    const benchmark = datedMarket([[1, 20], [2, 40], [4, 60], [7, 100], [8, 120]]);
+    const result = run(benchmark);
+    expect(result.equityCurve.map((p) => p.benchmarkEquity)).toEqual([1000, 1500, 1500, 3000]);
+    expect(result.metrics).toMatchObject({ benchmarkReturn: 2, totalReturn: 0, excessReturn: -2 });
+    const revised = run(datedMarket([[1, 20], [2, 40], [4, 60], [7, 300], [8, 360]]));
+    expect(revised.equityCurve.slice(0, 3)).toEqual(result.equityCurve.slice(0, 3));
+  });
+
+  it("omits dates outside the benchmark history without truncating the strategy", () => {
+    const result = run(datedMarket([[4, 80], [6, 120], [8, 0]]));
+    expect(result.equityCurve.map((p) => p.benchmarkEquity)).toEqual([null, 1000, 1500, null]);
+    expect(result.metrics).toMatchObject({ benchmarkReturn: null, excessReturn: null, totalReturn: 0 });
+    expect(result.riskFlags.join(" ")).toContain("does not cover");
+  });
+
+  it("returns no comparison for empty, past-only, future-only or unusable history", () => {
+    for (const entries of [[], [[1, 100]], [[9, 100]], [[3, 0], [8, NaN]]] as [number, number][][]) {
+      const result = run(datedMarket(entries));
+      expect(result.equityCurve.map((p) => p.benchmarkEquity)).toEqual([null, null, null, null]);
+      expect(result.metrics).toMatchObject({ benchmarkReturn: null, excessReturn: null });
+    }
+  });
+
+  it("invalidates persisted results on interior calendar, market or benchmark revisions", () => {
+    const key = (m: HistoricalPriceResult, b: HistoricalPriceResult) =>
+      buildBacktestCacheKey({ strategyId: strategy.id, market: m, benchmark: b }).cacheKey;
+    const baseline = key(target, target);
+    expect(key(target, datedMarket([[3, 100], [4, 110], [6, 115], [8, 120]]))).not.toBe(baseline);
+    expect(key(target, datedMarket([[3, 100], [5, 111], [6, 115], [8, 120]]))).not.toBe(baseline);
+    expect(key(datedMarket([[3, 100], [5, 111], [6, 115], [8, 120]]), target)).not.toBe(baseline);
+    expect(key({ ...target, provider: "snapshot" }, target)).not.toBe(baseline);
+    expect(key(structuredClone(target), target)).toBe(baseline);
   });
 });

@@ -68,6 +68,9 @@ CREATE INDEX IF NOT EXISTS idx_paper_ledger_strategy_symbol ON paper_ledger_posi
 `;
 
 function dbPath(): string {
+  // Vitest can exercise production configuration by overriding NODE_ENV.
+  // Isolate these runs too, before accessing the developer's cache directory.
+  if (process.env.NODE_ENV === "test" || process.env.VITEST === "true") return ":memory:";
   const cacheDir = path.join(process.cwd(), ".cache");
   if (!existsSync(cacheDir)) mkdirSync(cacheDir, { recursive: true });
   return path.join(cacheDir, "factorforge.db");

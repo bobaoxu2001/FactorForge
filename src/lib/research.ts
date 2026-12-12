@@ -46,6 +46,8 @@ export interface ResearchDataset {
   pricesBySymbol: Record<string, HistoricalPriceResult>;
   factors: FactorSnapshot[];
   strategyResults: BacktestResult[];
+  /** All symbol/rule pairs without retaining another set of full curves and trade logs. */
+  strategySummaries: Array<Pick<BacktestResult, "strategyId" | "strategyName" | "symbol" | "metrics">>;
   radarCandidates: ReturnType<typeof buildRadar>;
   /** Per strategy: Deflated Sharpe of the showcased run, picked as the best across the symbol universe. */
   selectionBias: Record<string, SelectionBiasSummary>;
@@ -75,9 +77,9 @@ export interface ResearchDataset {
     fallbackCount: number;
     adjustedCount: number;
     symbolCount: number;
-    /** Symbols whose last bar is older than the freshness threshold. */
+    /** Observed series past the freshness threshold or without a valid date. */
     staleCount: number;
-    /** Most recent last-bar date across the universe (null when nothing loaded). */
+    /** Most recent observed date, excluding synthetic data. */
     latestBarDate: string | null;
   };
 }
@@ -291,6 +293,9 @@ export async function buildResearchDatasetFromPrices(
     pricesBySymbol,
     factors,
     strategyResults,
+    strategySummaries: strategyScans.flatMap((scan) => scan.runs.map(({ result }) => ({
+      strategyId: result.strategyId, strategyName: result.strategyName, symbol: result.symbol, metrics: result.metrics,
+    }))),
     radarCandidates,
     selectionBias,
     paperObservations,
@@ -315,17 +320,12 @@ export async function buildResearchDatasetFromPrices(
     metadata: {
       generatedAt,
       revalidateSeconds: RESEARCH_REVALIDATE_SECONDS,
-      realDataCount: priceResults.filter((result) => !result.isFallback).length,
-      fallbackCount: priceResults.filter((result) => result.isFallback).length,
-      adjustedCount: priceResults.filter((result) => result.quality.adjusted).length,
+      realDataCount: marketStress.realCount,
+      fallbackCount: marketStress.fallbackCount,
+      adjustedCount: priceResults.filter((result) => !result.isFallback && result.quality.adjusted).length,
       symbolCount: priceResults.length,
-      staleCount: priceResults.filter((result) => result.quality.stale === true).length,
-      latestBarDate:
-        priceResults
-          .map((result) => result.quality.lastDate)
-          .filter((date): date is string => Boolean(date))
-          .sort()
-          .at(-1) ?? null,
+      staleCount: marketStress.staleCount,
+      latestBarDate: marketStress.asOf,
     },
   };
 }
@@ -354,11 +354,11 @@ export function runStrategyAcrossSymbols(
   const runs = DEFAULT_SYMBOLS
     .map((symbol): StrategySymbolRun | null => {
       const market = pricesBySymbol[symbol];
+      if (!market?.prices.length) return null;
       const benchmark = chooseBenchmark(symbol, pricesBySymbol, {
         strategyType: definition.type,
         selfSymbol: symbol,
       });
-      if (!market || !benchmark || market.prices.length === 0 || benchmark.prices.length === 0) return null;
       const result = runStrategyOnMarketCached(definition, market, benchmark);
       return { symbol, result, score: quickResearchScore(result), isBest: false };
     })

@@ -8,7 +8,7 @@ import type { Evidence, EvidenceOrigin, KpiSeriesView, SourceRef, VerificationSt
 
 /**
  * The evidence registry. Every item is derived from a retrieved source:
- *   EV-KPI-<kpi>            latest reading of a FRED-hosted series
+ *   EV-KPI-<kpi>            latest reading of a published series
  *   EV-KPI-<kpi>-3M         3-month average YoY (trend)
  *   EV-CALC-<kpi>-FUEL      fuel-adjusted residual (statistical decomposition)
  *   EV-<TICKER>-<metric>    a reported XBRL fact for the latest quarter
@@ -89,23 +89,30 @@ function kpiEvidence(projectId: string, view: KpiSeriesView): Evidence[] {
   return items;
 }
 
-function residualEvidence(projectId: string, view: KpiSeriesView, analysis: FuelResidualAnalysis): Evidence | null {
+function residualEvidence(projectId: string, view: KpiSeriesView, fuel: KpiSeriesView, analysis: FuelResidualAnalysis): Evidence | null {
   const latest = analysis.latest;
-  if (!latest) return null;
+  if (!latest || view.source.excluded || fuel.source.excluded) return null;
+  const retrievedAt = [view.source.retrievedAt, fuel.source.retrievedAt].sort()[1];
   return {
     id: `EV-CALC-${view.kpi.id}-FUEL`,
     projectId,
     subject: `${view.kpi.name}: fuel-adjusted`,
     claim: `${view.kpi.name} YoY was ${pct(latest.actual)} in ${monthLabel(latest.date)} versus ${pct(latest.fitted)} implied by its historical diesel sensitivity, a residual of ${pp(latest.residual)}.`,
     excerpt: `Fit: YoY = ${(analysis.fit.intercept * 100).toFixed(1)}% + ${analysis.fit.slope.toFixed(2)} × diesel YoY; R² ${analysis.fit.rSquared.toFixed(2)}, n=${analysis.fit.n}. ${analysis.extrapolation ? "Recent diesel YoY lies outside the training range, so this is an extrapolation." : ""}`.trim(),
-    location: `Calculation on ${view.source.seriesId} and GASDESW (out-of-sample after ${analysis.trainingEnd.slice(0, 7)})`,
-    source: { ...(view.source as SourceRef), id: `CALC:${view.kpi.id}-fuel`, title: `Fuel-adjusted residual: ${view.kpi.name}`, publisher: "FactorForge calculation on FRED-hosted data" },
+    location: `Calculation on ${view.source.seriesId} and ${fuel.source.seriesId} (out-of-sample after ${analysis.trainingEnd.slice(0, 7)})`,
+    source: {
+      ...view.source,
+      id: `CALC:${view.kpi.id}-fuel`,
+      title: `Fuel-adjusted residual: ${view.kpi.name}`,
+      publisher: `FactorForge calculation using ${view.source.publisher} and ${fuel.source.publisher}`,
+      retrievedAt,
+    },
     origin: "public-secondary",
     status: "partially-verified",
     confidence: analysis.extrapolation ? "low" : "medium",
     confidenceRationale: "Statistical decomposition; depends on model choice and a stable historical fuel sensitivity. Inputs are verified public series.",
     observationPeriod: { end: latest.date },
-    retrievedAt: view.source.retrievedAt,
+    retrievedAt,
     kpiIds: [view.kpi.id, analysis.fuelKpiId],
     tickers: [],
     hypothesisIds: [],
@@ -282,7 +289,8 @@ export function buildEvidence(
   for (const view of kpis) evidence.push(...kpiEvidence(config.id, view));
   for (const analysis of residuals) {
     const view = kpis.find((k) => k.kpi.id === analysis.kpiId);
-    const item = view ? residualEvidence(config.id, view, analysis) : null;
+    const fuel = kpis.find((k) => k.kpi.id === analysis.fuelKpiId);
+    const item = view && fuel ? residualEvidence(config.id, view, fuel, analysis) : null;
     if (item) evidence.push(item);
   }
   for (const company of companies) evidence.push(...companyEvidence(config.id, company));

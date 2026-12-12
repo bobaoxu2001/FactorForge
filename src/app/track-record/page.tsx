@@ -4,6 +4,7 @@ import { ArrowUpRight, BadgeCheck, CalendarDays, ClipboardList, Eye, ShieldCheck
 import MetricCard from "@/components/cards/MetricCard";
 import StatusBadge from "@/components/badges/StatusBadge";
 import EmptyState from "@/components/research/EmptyState";
+import { PriceCoverage } from "@/components/research/MarketRegimeBanner";
 import MethodologyCallout from "@/components/research/MethodologyCallout";
 import { getResearchDataset } from "@/lib/research";
 import { buildPublicTrackRecord } from "@/lib/quant/publicTrackRecord";
@@ -26,8 +27,13 @@ export default async function TrackRecordPage() {
     generatedAt: dataset.metadata.generatedAt,
   });
 
+  const hasLedger = record.ledgerTrackedCount > 0;
+  const ledgerValue = (value: string) => hasLedger ? value : "—";
+  const ledgerTone = (value: number) => !hasLedger || value === 0 ? "default" : value > 0 ? "positive" : "negative";
+
   return (
     <div className="space-y-7">
+      <PriceCoverage report={dataset.marketStress} />
       <section className="hero-shell p-5 md:p-7">
         <div className="relative grid gap-6 xl:grid-cols-[1fr_0.78fr] xl:items-stretch">
           <div>
@@ -36,15 +42,15 @@ export default async function TrackRecordPage() {
               Public paper track record
             </div>
             <h1 className="mt-3 max-w-[22ch] text-[34px] font-semibold leading-[1.08] text-ink md:text-[46px]">
-              A shareable receipt for simulated strategy performance.
+              Paper performance for current radar selections.
             </h1>
             <p className="mt-4 max-w-3xl text-[14px] leading-7 text-ink-muted">
-              This page is built for outside viewers: strategy-by-strategy paper ledger results, observation dates, current marks, and guardrails. It is not a broker statement, not financial advice, and not a live-trading workflow.
+              Returns use each strategy’s saved entry and most recent eligible close. The current selection can change, so these figures do not describe a continuous portfolio.
             </p>
             <div className="mt-5 grid grid-cols-1 gap-2 text-[12px] text-ink-muted sm:grid-cols-3">
-              <ProofPill icon={BadgeCheck} label={`${record.ledgerTrackedCount}/${record.promotedCount || 0}`} detail="ledger-backed" />
+              <ProofPill icon={BadgeCheck} label={record.promotedCount ? `${record.ledgerTrackedCount}/${record.promotedCount}` : "—"} detail="ledger-backed" />
               <ProofPill icon={ShieldCheck} label="No orders" detail="read-only public record" />
-              <ProofPill icon={CalendarDays} label={record.latestMarkDate ?? record.asOf} detail="latest mark" />
+              <ProofPill icon={CalendarDays} label={record.latestMarkDate ?? "—"} detail="latest mark" />
             </div>
             <div className="mt-5 flex flex-wrap gap-3">
               <Link href="/paper-trading" className="inline-flex items-center gap-2 rounded-full border border-accent/25 bg-accent/[0.07] px-3.5 py-2 text-[12.5px] text-accent transition hover:border-accent/45 hover:bg-accent/[0.12]">
@@ -73,31 +79,31 @@ export default async function TrackRecordPage() {
               </p>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3">
-              <MiniStat label="Ledger return" value={pct(record.ledgerReturnPct)} tone={record.ledgerReturnPct >= 0 ? "positive" : "negative"} />
-              <MiniStat label="Unrealized P&L" value={usd(record.unrealizedPnl)} tone={record.unrealizedPnl >= 0 ? "positive" : "negative"} />
+              <MiniStat label="Ledger return" value={ledgerValue(pct(record.ledgerReturnPct))} tone={ledgerTone(record.ledgerReturnPct)} />
+              <MiniStat label="Unrealized P&L" value={ledgerValue(usd(record.unrealizedPnl))} tone={ledgerTone(record.unrealizedPnl)} />
               <MiniStat label="Tracked since" value={record.oldestEntryDate ?? "waiting"} />
-              <MiniStat label="Paper positions" value={String(record.promotedCount)} />
+              <MiniStat label="Saved positions" value={String(record.ledgerTrackedCount)} />
             </div>
           </div>
         </div>
       </section>
 
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
-        <MetricCard label="Tracked" value={String(record.promotedCount)} hint="radar admitted" tone="accent" />
-        <MetricCard label="Live" value={String(record.liveCount)} hint="active or holding" />
-        <MetricCard label="Ledger return" value={pct(record.ledgerReturnPct)} tone={record.ledgerReturnPct >= 0 ? "positive" : "negative"} />
-        <MetricCard label="Unrealized P&L" value={usd(record.unrealizedPnl)} tone={record.unrealizedPnl >= 0 ? "positive" : "negative"} />
-        <MetricCard label="Market value" value={usd(record.totalMarketValue)} />
-        <MetricCard label="Exposure" value={pct(record.exposurePct)} />
-        <MetricCard label="Max DD" value={pct(record.maxObservedDrawdown)} tone={record.maxObservedDrawdown < -0.2 ? "negative" : "default"} />
-        <MetricCard label="W/L" value={`${record.winners}/${record.losers}`} hint="current book" />
+        <MetricCard label="Selected" value={String(record.promotedCount)} hint="radar admitted" tone="accent" />
+        <MetricCard label="Active" value={String(record.liveCount)} hint="saved positions" />
+        <MetricCard label="Ledger return" value={ledgerValue(pct(record.ledgerReturnPct))} tone={ledgerTone(record.ledgerReturnPct)} />
+        <MetricCard label="Unrealized P&L" value={ledgerValue(usd(record.unrealizedPnl))} tone={ledgerTone(record.unrealizedPnl)} />
+        <MetricCard label="Market value" value={ledgerValue(usd(record.totalMarketValue))} />
+        <MetricCard label="Allocated" value={ledgerValue(pct(record.exposurePct))} />
+        <MetricCard label="Backtest DD" value={ledgerValue(pct(record.maxObservedDrawdown))} tone={record.maxObservedDrawdown < -0.2 ? "negative" : "default"} />
+        <MetricCard label="W/L" value={ledgerValue(`${record.winners}/${record.losers}`)} hint="flat excluded" />
       </section>
 
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <MetricCard label="Avg win rate" value={pctPlain(record.averageWinRate)} hint="across backtests" />
-        <MetricCard label="Avg Sharpe" value={num(record.averageSharpe)} hint="risk-adjusted" tone={record.averageSharpe >= 1 ? "positive" : "default"} />
+        <MetricCard label="Avg win rate" value={ledgerValue(pctPlain(record.averageWinRate))} hint="across backtests" />
+        <MetricCard label="Avg Sharpe" value={ledgerValue(num(record.averageSharpe))} hint="backtests" tone={record.averageSharpe >= 1 ? "positive" : "default"} />
         <MetricCard label="Backtest trades" value={String(record.totalBacktestTrades)} hint="total evidence sample" />
-        <MetricCard label="Avg score" value={num(record.averageRadarScore, 0)} hint="radar admission" tone="accent" />
+        <MetricCard label="Avg score" value={ledgerValue(num(record.averageRadarScore, 0))} hint="radar admission" tone="accent" />
       </section>
 
       <MethodologyCallout title="Public record contract" items={record.disclosureItems} />
@@ -108,7 +114,7 @@ export default async function TrackRecordPage() {
             <div className="text-[11px] text-ink-soft">Public Scorecard</div>
             <h2 className="mt-1 text-[20px] font-semibold text-ink">Ledger-backed strategy rows</h2>
             <p className="mt-2 max-w-3xl text-[13px] leading-relaxed text-ink-muted">
-              Rows are ranked by paper ledger return. Entry and current marks come from the local paper ledger when available; otherwise the row is clearly labeled as an estimate.
+              Ranked by return from each saved entry. Session estimates and historical backtest returns are excluded.
             </p>
           </div>
           <div className="flex items-center gap-2 rounded-full border border-line bg-ink/[0.035] px-3 py-2 text-[12px] text-ink-muted">
@@ -174,7 +180,7 @@ export default async function TrackRecordPage() {
 
         {record.rows.length === 0 && (
           <div className="p-5">
-            <EmptyState title="No public paper record yet" message="The radar has not admitted a strategy into the paper ledger." />
+            <EmptyState title="No public paper record yet" message="No selected strategy has a saved mark. The paper desk shows session estimates separately." />
           </div>
         )}
       </section>
@@ -192,7 +198,7 @@ export default async function TrackRecordPage() {
           </div>
           <div className="mt-5 space-y-3">
             {[
-              ["Source", `${record.ledgerTrackedCount} rows use the local paper ledger; ${dataset.metadata.realDataCount}/${dataset.metadata.symbolCount} symbols use provider-backed market data.`],
+              ["Source", `${record.ledgerTrackedCount} rows use the local paper ledger. The date beside each row identifies its last saved price.`],
               ["Scope", "This page summarizes paper observation after radar admission. Full historical backtests remain on each strategy page."],
               ["Broker", "Alpaca paper sync, when configured, is a read-only mirror on the full desk page. Public track record does not expose broker account identifiers."],
             ].map(([label, value]) => (
@@ -205,15 +211,15 @@ export default async function TrackRecordPage() {
         </section>
 
         <section className="card p-5">
-          <div className="text-[11px] text-ink-soft">Live Public Summary</div>
+          <div className="text-[11px] text-ink-soft">Paper ledger summary</div>
           <h2 className="mt-1 text-[20px] font-semibold text-ink">Readable performance receipt</h2>
           <div className="mt-4 rounded-lg border border-line bg-ink/[0.035] p-4">
             <p className="text-[15px] leading-7 text-ink">{record.shareLine}</p>
             <div className="mt-4 grid grid-cols-2 gap-3 text-[12px] md:grid-cols-4">
-              <ReceiptCell label="Allocated" value={usd(record.totalAllocatedCapital)} />
-              <ReceiptCell label="Market value" value={usd(record.totalMarketValue)} />
-              <ReceiptCell label="Avg score" value={num(record.averageRadarScore, 0)} />
-              <ReceiptCell label="As of" value={record.asOf} />
+              <ReceiptCell label="Allocated" value={ledgerValue(usd(record.totalAllocatedCapital))} />
+              <ReceiptCell label="Market value" value={ledgerValue(usd(record.totalMarketValue))} />
+              <ReceiptCell label="Avg score" value={ledgerValue(num(record.averageRadarScore, 0))} />
+              <ReceiptCell label="Latest mark" value={record.latestMarkDate ?? "—"} />
             </div>
           </div>
         </section>

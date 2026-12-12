@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { getResearchProject } from "./project";
-import { buildWritingSample } from "./writingSample";
+import { buildWritingSample, formatSampleCitation } from "./writingSample";
 
 const view = getResearchProject("freight")!;
 
 describe("public writing sample", () => {
+  it("cites the edition and canonical public brief even when accessed through a preview URL", () => {
+    const sample = buildWritingSample(view);
+    expect(formatSampleCitation(sample, "https://research.example/preview?token=temporary")).toBe(
+      `${sample.author} (${sample.asOfUtc}). ${sample.title}\nFactorForge · ${sample.researchVersion}\nhttps://research.example/research/freight/sample`,
+    );
+  });
+
   it("connects every observation to its original source and includes both residual inputs", () => {
     const sample = buildWritingSample(view);
     for (const observation of sample.observations) {

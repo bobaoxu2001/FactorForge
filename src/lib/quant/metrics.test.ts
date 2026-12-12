@@ -40,3 +40,16 @@ describe("calculateMetrics — profit factor", () => {
     expect(calculateMetrics(curve, [trade(0)], null).profitFactor).toBe(0);
   });
 });
+
+describe("annualized performance", () => {
+  it("counts one return interval between two closes and zero for a lone close", () => {
+    const points = [curve[0], { ...curve[1], equity: 100_100 }];
+    expect(calculateMetrics(points.slice(0, 1), [], null).annualizedReturn).toBe(0);
+    expect(calculateMetrics(points, [], null).annualizedReturn).toBeCloseTo(1.001 ** 252 - 1, 10);
+  });
+
+  it("reports the total gain with 252 returns over 253 observations", () => {
+    const series = Array.from({ length: 253 }, (_, i) => ({ ...curve[0], equity: 100_000 + i * 100 }));
+    expect(calculateMetrics(series, [], null).annualizedReturn).toBeCloseTo(0.252, 12);
+  });
+});

@@ -75,6 +75,39 @@ describe("POST /api/research/copilot", () => {
     expect(body.warnings.join(" ")).toMatch(/NOT sent to an AI model/);
   });
 
+  it.each([
+    { task: "question", question: "Diesel, not yet public", allowAi: true },
+    { task: "question", question: "Confidential diesel pricing", allowAi: true },
+    { task: "question", question: "Diesel", text: "Local notes", allowAi: false },
+    { task: "kpi-extract", question: "Their internal forecast", text: "Diesel price per gallon", allowAi: true },
+    { task: "notes-analysis", text: "Off the record, diesel costs rose 5%", allowAi: true },
+  ])("keeps restricted input on the server across workflows (%j)", async (request) => {
+    const { callDeepseekJson } = await import("@/lib/ai/deepseek");
+    deepseek.configured = true;
+    deepseek.response = { facts: [] };
+    vi.mocked(callDeepseekJson).mockClear();
+    const body = await (await call({ projectId: "freight", ...request })).json();
+    expect(callDeepseekJson).not.toHaveBeenCalled();
+    expect(body.source).toBe("deterministic");
+    expect(body.warnings.length).toBeGreaterThan(0);
+  });
+
+  it("redacts contact details in questions and rejects unrecognized focus fields", async () => {
+    const { callDeepseekJson } = await import("@/lib/ai/deepseek");
+    deepseek.configured = true;
+    deepseek.response = { facts: [] };
+    vi.mocked(callDeepseekJson).mockClear();
+    const request = { projectId: "freight", task: "question", question: "Diesel prices via staff@example.test or (555) 123-4567" };
+    for (const key of ["ticker", "stakeholderId", "hypothesisId"]) {
+      expect((await call({ ...request, [key]: "Unrecognized input" })).status).toBe(400);
+    }
+    expect(callDeepseekJson).not.toHaveBeenCalled();
+    await call(request);
+    expect(callDeepseekJson).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(vi.mocked(callDeepseekJson).mock.calls[0][0].messages[1].content);
+    expect(payload.question).toBe("Diesel prices via [email removed] or [phone removed]");
+  });
+
   it("rate-limits per client", async () => {
     process.env.COPILOT_RATE_LIMIT_PER_HOUR = "2";
     await call({ projectId: "freight", task: "follow-ups" }, "10.9.9.9");

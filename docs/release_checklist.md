@@ -19,7 +19,12 @@ npm run lint
 npm run typecheck
 npm test
 npm run build
+npm run release:check
 ```
+
+`npm run build` copies browser chunks, fonts and public downloads into `.next/standalone`. Run the release check before starting the server. It rejects a bundle that contains a local SQLite database or journal. The server creates its own database at runtime.
+
+The check compares static and public files to their build inputs and verifies the sample PDF's recorded digest. On each prerendered public page in the sitemap it checks the canonical and sharing URLs, card titles and descriptions, and referenced chunks, downloads, icons and sharing images. To check a staged copy, run `npm run release:check -- /path/to/standalone` from the same source build.
 
 If market-data fixtures changed, also document why `npm run fixture:refresh` was run and what changed in the fixture, and walk the review steps in [fixture_refresh.md](fixture_refresh.md).
 

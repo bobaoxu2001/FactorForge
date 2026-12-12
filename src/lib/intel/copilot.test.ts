@@ -41,6 +41,9 @@ describe("deterministic copilot", () => {
   it("answers every task citing only existing evidence", () => {
     for (const task of COPILOT_TASKS) {
       const a = deterministicAnswer(view, { projectId: "freight", task: task.id, question: "fuel and rates", ticker: "KNX", text: "Loads are down 5%. Rates higher." });
+      for (const statement of [...a.facts, ...a.calculations]) {
+        expect(statement.evidenceIds.length, `${task.id} → ${statement.text}`).toBeGreaterThan(0);
+      }
       const all = [...a.facts, ...a.calculations, ...a.interpretation, ...a.hypotheses, ...a.missing];
       expect(all.length + a.followUps.length, task.id).toBeGreaterThan(0);
       for (const st of all) for (const id of st.evidenceIds) expect(ids.has(id), `${task.id} → ${id}`).toBe(true);

@@ -10,7 +10,7 @@ import { applyFamily, pooledCoverage, summarize, walkForward, type PooledCoverag
 import { HORIZONS, MODEL_VERSION, SCORING_VERSION, scoreForecast, type ForecastRecord, type ForecastScore, type Horizon } from "./forecast";
 import { compareWithMarket, companyImpacts, measuredMetrics, missingEvidence, validateGraph, EXPOSURE_DIMENSIONS, type CompanyImpact, type EvidenceResolver, type ExposureKey, type ExposureProfile, type MarketComparison, type MeasuredMetric, type ResolvedEvidence } from "./impact";
 import { canonicalJson, verifyChain, type ChainCheck } from "./ledger";
-import { eventStudy, groupReactions, returnOn, type EventStudy, type GroupReaction, type PriceSeries } from "./market";
+import { canTestWindow, eventStudy, groupReactions, returnOn, type EventStudy, type GroupReaction, type PriceSeries } from "./market";
 import { replayThesis, triggerWordingFindings, validateThesis, type MarketObservation, type ThesisReplay, type ThesisRecord } from "./thesis";
 import { barCloseInstant, firstReactionIndex, parseInstant, toIso, type MarketCalendar } from "./time";
 import type { Claim, CompetingExplanation, EventRecord, EventView, SourceRecord } from "./types";
@@ -156,7 +156,7 @@ export function windowView(c: ResearchCase, windowId: string): WindowView | null
   const groupOf = (sym: string) => c.groups[sym] ?? instrument(sym)?.group ?? "Other";
   const groups = Object.fromEntries(["[0,0]", "[0,1]", "[0,4]", "[0,19]"].map((w) => [w, groupReactions(studies.filter((s) => s.benchmark !== null), groupOf, w)]));
   const longest = studies.find((s) => s.calendar === "us-equity") ?? studies[0];
-  const tested = studies.filter((s) => s.benchmark !== null && s.windows[0]?.tStat != null);
+  const tested = studies.filter((s) => s.benchmark !== null && canTestWindow(s.windows[0]));
   const ew = series(EQUAL_WEIGHT_BENCHMARK);
   const equalWeight: WindowView["equalWeight"] = {};
   if (ew) {
@@ -176,7 +176,7 @@ export function windowView(c: ResearchCase, windowId: string): WindowView | null
     day0Tests: { run: tested.length, significant: tested.filter((s) => s.windows[0].significant).length, expectedByChance: tested.length * 0.05 },
     equalWeight,
     day0TestsEqualWeight: (() => {
-      const ewTested = tested.map((s) => equalWeight[s.symbol]).filter((e) => e?.windows[0]?.tStat != null);
+      const ewTested = tested.map((s) => equalWeight[s.symbol]).filter((e) => canTestWindow(e?.windows[0]));
       return { run: ewTested.length, significant: ewTested.filter((e) => e.windows[0].significant).length, expectedByChance: ewTested.length * 0.05 };
     })(),
     benchmarkMoves: (() => {
@@ -275,6 +275,13 @@ export function evidenceResolver(c: ResearchCase, asOf: string): EvidenceResolve
       const w = study?.windows[0];
       if (!study || !w || !study.day0) return missingEvidence(id);
       const available = barCloseInstant(study.day0, study.calendar) <= asOfMs;
+      if (!available || !canTestWindow(w)) {
+        return {
+          id, kind: "market", exists: true, label: `${symbol}, ${study.day0}`, available, admissible: false,
+          status: available ? "insufficient history" : "not available at cutoff",
+          note: available ? "Both statistical checks require sufficient price history." : "The day-0 bar had not closed by the cutoff.",
+        };
+      }
       const abn = w.abnormal === null ? "n/a" : signedPct(w.abnormal);
       return {
         id,
@@ -307,14 +314,14 @@ export function evidenceResolver(c: ResearchCase, asOf: string): EvidenceResolve
       const f = figures.get(id.slice(4));
       const src = f ? ALL_SOURCES.find((x) => x.id === f.sourceId) : undefined;
       if (!f || !src) return missingEvidence(id);
-      const available = src.retrieval === "read" && availableAt(src) <= asOfMs;
+      const available = src.retrieval === "read" && availableAt(src) <= asOfMs && parseInstant(src.retrievedAt) <= asOfMs;
       return {
         id,
         kind: "figure",
         exists: true,
         label: f.label,
         available,
-        status: f.value === null ? "not disclosed" : f.basis === "disclosed" ? "disclosed by the company" : "derived from disclosed figures",
+        status: !available ? "not available at cutoff" : f.value === null ? "not disclosed" : f.basis === "disclosed" ? "disclosed by the company" : "derived from disclosed figures",
         admissible: available && f.value !== null,
         note: `${src.publisher}, ${f.period}; ${f.where}.`,
       };
@@ -332,7 +339,9 @@ export function evidenceResolver(c: ResearchCase, asOf: string): EvidenceResolve
 export function resolveClaimEvidence(claim: Claim, sources: SourceRecord[], asOfMs: number): ResolvedEvidence {
   const label = claim.short ?? shorten(claim.statement);
   const recorded = parseInstant(claim.recordedAt, `${claim.id}.recordedAt`) <= asOfMs;
-  const v = recorded ? verifyClaim(claim, sources, asOfMs) : null;
+  // Assessments use platform knowledge. Historical public-source replays
+  // still use original publication dates in verifyClaim itself.
+  const v = recorded ? verifyClaim(claim, sources.filter((s) => parseInstant(s.retrievedAt) <= asOfMs), asOfMs) : null;
   if (!v) {
     const cited = claim.citations.map((ci) => sources.find((x) => x.id === ci.sourceId)).filter((x) => x !== undefined);
     const published = cited.filter((x) => availableAt(x) <= asOfMs);
@@ -340,7 +349,7 @@ export function resolveClaimEvidence(claim: Claim, sources: SourceRecord[], asOf
       ? "Recorded after the cutoff."
       : published.length === 0
         ? "Not yet published at the cutoff."
-        : "Its sources published by the cutoff were not read (blocked or not attempted).";
+        : "Supporting sources were not read by the cutoff.";
     return { id: claim.id, kind: "claim", exists: true, label, available: false, status: "not available at cutoff", admissible: false, note };
   }
   return {
@@ -403,8 +412,10 @@ export function exposureRows(c: ResearchCase): ExposureRow[] {
 
 export function impacts(c: ResearchCase, asOf = caseAsOf(c)): CompanyImpact[] {
   const w = windowView(c, c.graphWindowId);
-  const studies = new Map((w?.studies ?? []).map((s) => [s.symbol, s]));
-  return companyImpacts(c.graph, studies, evidenceResolver(c, asOf), parseInstant(asOf, "asOf"));
+  const cutoff = parseInstant(asOf, "asOf");
+  const closed = (w?.studies ?? []).filter((s) => s.day0 && barCloseInstant(s.day0, s.calendar) <= cutoff);
+  const studies = new Map(closed.map((s) => [s.symbol, s]));
+  return companyImpacts(c.graph, studies, evidenceResolver(c, asOf), cutoff);
 }
 
 // ── Forecasts ───────────────────────────────────────────────────────────────
@@ -442,8 +453,10 @@ export function evaluationFamily(until?: string): Map<string, WalkForwardSummary
   for (const symbol of EVALUATED_SYMBOLS()) {
     const asset = series(symbol);
     if (!asset) continue;
-    const bench = series(benchmarkOf(symbol));
-    for (const h of HORIZONS) raw.push(summarize(symbol, h, walkForward(asset, bench, bench ?? asset, h, 5, until)));
+    const benchmark = benchmarkOf(symbol);
+    const bench = series(benchmark);
+    const regimeSource = benchmark === null ? asset : bench;
+    for (const h of HORIZONS) raw.push(summarize(symbol, h, walkForward(asset, bench, regimeSource, h, 5, until)));
   }
   const family = new Map(applyFamily(raw).map((s) => [`${s.instrument}:${s.horizon}`, s]));
   familyCache.set(key, family);

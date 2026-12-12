@@ -61,6 +61,21 @@ describe("fetchPolygonHistoricalPrices", () => {
     expect(result.prices.every((p) => Number.isFinite(p.close))).toBe(true);
   });
 
+  it("sorts and deduplicates valid sessions before computing quality and minimum history", async () => {
+    const rows = makeRows(45);
+    rows[0].v = -1;
+    rows[1].l = -1;
+    rows[2].o = 0;
+    rows[3].t = Number.NaN;
+    rows.push({ ...rows[4] });
+    stubFetch({ status: "OK", results: rows.reverse() });
+    const result = await fetchPolygonHistoricalPrices("AAPL", "1y");
+    expect(result.quality).toMatchObject({ rows: 41, firstDate: "2024-01-06", lastDate: "2024-02-15" });
+
+    stubFetch({ status: "OK", results: Array(45).fill(rows[0]) });
+    await expect(fetchPolygonHistoricalPrices("AAPL", "1y")).rejects.toThrow("only 1 bars");
+  });
+
   it("throws without an API key so the composite tier can fall through", async () => {
     delete process.env.POLYGON_API_KEY;
     await expect(fetchPolygonHistoricalPrices("AAPL", "1y")).rejects.toThrow("POLYGON_API_KEY not configured");

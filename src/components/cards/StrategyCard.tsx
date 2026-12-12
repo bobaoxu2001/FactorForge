@@ -27,7 +27,7 @@ export default function StrategyCard({
   intel?: StrategyIntel;
 }) {
   return (
-    <Link href={`/strategies/${result.strategyId}`} className="card card-hover block p-5">
+    <Link href={`/strategies/${result.strategyId}?symbol=${result.symbol}`} className="card card-hover block p-5">
       <div className="flex items-start justify-between gap-4">
         <div>
           <div className="text-[11px] text-ink-soft">{result.type} · {result.symbol}</div>

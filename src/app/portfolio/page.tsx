@@ -1,3 +1,4 @@
+import { PriceCoverage } from "@/components/research/MarketRegimeBanner";
 import type { Metadata } from "next";
 import PortfolioCurveChart from "@/components/charts/PortfolioCurveChart";
 import CorrelationMatrix from "@/components/research/CorrelationMatrix";
@@ -20,7 +21,7 @@ export const metadata: Metadata = {
 };
 
 export default async function PortfolioPage() {
-  const { portfolio, radarCandidates, metadata } = await getResearchDataset();
+  const { marketStress, portfolio, radarCandidates, metadata } = await getResearchDataset();
 
   if (!portfolio) {
     return (
@@ -30,6 +31,7 @@ export default async function PortfolioPage() {
           title="Multi-Symbol Portfolio Backtest"
           subtitle="Not enough eligible legs to assemble a portfolio. At least two radar-candidate (or strong continue-observing) results are required."
         />
+        <PriceCoverage report={marketStress} />
         <div className="card p-6 text-[13px] text-ink-muted">
           Current radar pool: {radarCandidates.length} strategies; {radarCandidates.filter((c) => c.status === "radar candidate").length} marked as candidates.
         </div>
@@ -47,7 +49,7 @@ export default async function PortfolioPage() {
         : "border-emerald-600/30 bg-emerald-300/[0.06] text-emerald-800";
   const dataNote =
     metadata.fallbackCount === 0
-      ? "All legs use real Yahoo daily OHLCV data."
+      ? "All legs use observed daily OHLCV data."
       : `${metadata.fallbackCount}/${metadata.symbolCount} symbols use fallback/demo data.`;
 
   return (
@@ -65,6 +67,8 @@ export default async function PortfolioPage() {
           <span className="text-[12px] text-ink-soft">{dataNote}</span>
         </div>
       </div>
+
+      <PriceCoverage report={marketStress} />
 
       <PlainEnglish>
         Instead of studying one strategy in isolation, this combines a few radar-qualified legs into a single research mix.

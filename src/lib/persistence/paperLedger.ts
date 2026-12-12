@@ -2,6 +2,8 @@ import "server-only";
 import type { HistoricalPriceResult, MarketPrice } from "@/types/market";
 import type { PaperLedgerSnapshot, RadarCandidate } from "@/types/strategy";
 import { createLogger } from "@/lib/observability/logger";
+import { priceFreshness } from "@/lib/data/freshness";
+import { SNAPSHOT_PROVIDER } from "@/lib/data/marketData";
 import { getDb } from "./db";
 
 const log = createLogger("paperLedger");
@@ -48,17 +50,16 @@ export function syncPaperLedgerPositions(
   const db = getDb();
   const nowMs = options.nowMs ?? Date.now();
 
-  if (!db) {
-    return Object.fromEntries(
-      selected.map((candidate) => {
-        const latest = latestMarketPrice(candidate, pricesBySymbol);
-        return [
-          paperLedgerPositionId(candidate),
-          buildEphemeralLedgerSnapshot(candidate, latest, options.allocatedCapital, nowMs, "unavailable"),
-        ];
-      }),
-    );
-  }
+  const unavailable = () => {
+    const estimates: Record<string, PaperLedgerSnapshot> = {};
+    for (const candidate of selected) {
+      const latest = latestMarketPrice(candidate, pricesBySymbol, nowMs);
+      if (latest) estimates[paperLedgerPositionId(candidate)] =
+        buildEphemeralLedgerSnapshot(candidate, latest, options.allocatedCapital, nowMs, "unavailable");
+    }
+    return estimates;
+  };
+  if (!db) return unavailable();
 
   const snapshots: Record<string, PaperLedgerSnapshot> = {};
   try {
@@ -84,8 +85,34 @@ export function syncPaperLedgerPositions(
     const transact = db.transaction(() => {
       for (const candidate of selected) {
         const positionId = paperLedgerPositionId(candidate);
-        const latest = latestMarketPrice(candidate, pricesBySymbol);
+        const latest = latestMarketPrice(candidate, pricesBySymbol, nowMs);
+        const row = pricesBySymbol[candidate.result.symbol];
         const existing = read.get(positionId);
+        // Older versions could save demo or zero-priced entries. The schema
+        // has no separate entry provenance, so preserve suspect rows for
+        // review instead of silently certifying them on the next good quote.
+        if (existing && (existing.is_fallback || existing.entry_price <= 0 || existing.shares <= 0
+            || existing.current_price <= 0 || existing.current_date < existing.entry_date)) {
+          if (latest) snapshots[positionId] = {
+            ...buildEphemeralLedgerSnapshot(candidate, latest, options.allocatedCapital, nowMs, "ephemeral"),
+            note: "The saved record needs review. Its price or source could not be verified.",
+          };
+          continue;
+        }
+        // Page reads may run after a provider timeout. Never roll the durable
+        // ledger back to an archived close or introduce a simulated fill.
+        if (!latest || !canPersist(candidate, row, latest, nowMs)
+            || (existing && (latest.date < existing.current_date || latest.date < existing.entry_date || existing.updated_at > nowMs))) {
+          if (existing) {
+            snapshots[positionId] = {
+              ...rowToSnapshot(existing),
+              note: "Kept the saved mark. No eligible provider close was available for this update.",
+            };
+          } else if (latest) {
+            snapshots[positionId] = buildEphemeralLedgerSnapshot(candidate, latest, options.allocatedCapital, nowMs, "ephemeral");
+          }
+          continue;
+        }
         if (existing) {
           update.run(
             "open",
@@ -94,8 +121,8 @@ export function syncPaperLedgerPositions(
             candidate.score,
             candidate.result.metrics.lastSignalDate,
             latestSignalType(candidate),
-            candidate.result.dataStatus.provider,
-            candidate.result.dataStatus.isFallback ? 1 : 0,
+            row.provider,
+            0,
             nowMs,
             positionId,
           );
@@ -107,8 +134,8 @@ export function syncPaperLedgerPositions(
             radar_score: candidate.score,
             last_signal_date: candidate.result.metrics.lastSignalDate,
             last_signal_type: latestSignalType(candidate),
-            data_provider: candidate.result.dataStatus.provider,
-            is_fallback: candidate.result.dataStatus.isFallback ? 1 : 0,
+            data_provider: row.provider,
+            is_fallback: 0,
             updated_at: nowMs,
             closed_at: null,
           });
@@ -132,8 +159,8 @@ export function syncPaperLedgerPositions(
           candidate.score,
           candidate.result.metrics.lastSignalDate,
           latestSignalType(candidate),
-          candidate.result.dataStatus.provider,
-          candidate.result.dataStatus.isFallback ? 1 : 0,
+          row.provider,
+          0,
           nowMs,
           nowMs,
           null,
@@ -145,22 +172,16 @@ export function syncPaperLedgerPositions(
     transact();
   } catch (error) {
     log.warn("paper ledger sync failed", { error: errorMessage(error) });
-    return Object.fromEntries(
-      selected.map((candidate) => {
-        const latest = latestMarketPrice(candidate, pricesBySymbol);
-        return [
-          paperLedgerPositionId(candidate),
-          buildEphemeralLedgerSnapshot(candidate, latest, options.allocatedCapital, nowMs, "unavailable"),
-        ];
-      }),
-    );
+    return unavailable();
   }
 
   return snapshots;
 }
 
 function rowToSnapshot(row: PaperLedgerRow): PaperLedgerSnapshot {
-  const marketValue = row.shares * row.current_price;
+  const marketValue = row.current_price === row.entry_price
+    ? row.allocated_capital
+    : row.shares * row.current_price;
   const unrealizedPnl = marketValue - row.allocated_capital;
   const returnPct = row.allocated_capital > 0 ? unrealizedPnl / row.allocated_capital : 0;
   const daysLive = daysBetween(row.entry_date, row.current_date);
@@ -211,35 +232,34 @@ function buildEphemeralLedgerSnapshot(
     daysLive: 0,
     note: source === "persistent"
       ? "New local paper ledger entry created at the latest available close."
-      : "Persistence unavailable; showing a session-only paper ledger estimate.",
+      : source === "ephemeral"
+        ? "Session estimate only. This quote is ineligible for a saved ledger entry."
+        : "Persistence unavailable. Showing a session-only paper ledger estimate.",
   };
 }
 
 function latestMarketPrice(
   candidate: RadarCandidate,
   pricesBySymbol: Record<string, HistoricalPriceResult>,
-): MarketPrice {
-  const fromProvider = pricesBySymbol[candidate.result.symbol]?.prices.at(-1);
-  if (fromProvider) return fromProvider;
-  const fromSignal = candidate.result.signals.at(-1);
-  if (fromSignal) {
-    return {
-      date: fromSignal.date,
-      open: fromSignal.price,
-      high: fromSignal.price,
-      low: fromSignal.price,
-      close: fromSignal.price,
-      volume: 0,
-    };
-  }
-  return {
-    date: new Date().toISOString().slice(0, 10),
-    open: 0,
-    high: 0,
-    low: 0,
-    close: 0,
-    volume: 0,
-  };
+  nowMs: number,
+): MarketPrice | undefined {
+  const symbol = candidate.result.symbol;
+  const row = pricesBySymbol[symbol];
+  const bar = row?.prices.at(-1);
+  if (!bar || row.symbol !== symbol || !Number.isFinite(bar.close) || bar.close <= 0) return;
+  const time = Date.parse(`${bar.date}T00:00:00.000Z`);
+  if (!Number.isFinite(time) || time > nowMs || new Date(time).toISOString().slice(0, 10) !== bar.date) return;
+  return bar;
+}
+
+function canPersist(candidate: RadarCandidate, row: HistoricalPriceResult, bar: MarketPrice, nowMs: number) {
+  const { dataStatus, metrics } = candidate.result;
+  return !dataStatus.isFallback && dataStatus.provider !== SNAPSHOT_PROVIDER
+    && row.status === "ok" && !row.isFallback && row.quality.source !== "fallback"
+    && row.provider.trim() !== "" && row.provider !== SNAPSHOT_PROVIDER
+    && row.quality.lastDate === bar.date && !row.quality.stale
+    && !priceFreshness(bar.date, new Date(nowMs)).stale
+    && (!metrics.lastSignalDate || bar.date >= metrics.lastSignalDate);
 }
 
 function latestSignalType(candidate: RadarCandidate): string | null {

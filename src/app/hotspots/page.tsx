@@ -1,3 +1,5 @@
+import { EditionLinks } from "@/components/events/EditionLinks";
+import { PriceCoverage } from "@/components/research/MarketRegimeBanner";
 import type { Metadata } from "next";
 import { Activity, BrainCircuit, Database, Radar, ShieldCheck, Sparkles, TrendingUp } from "lucide-react";
 import CatalystMonitorCard from "@/components/hotspots/CatalystMonitorCard";
@@ -18,7 +20,7 @@ export const metadata: Metadata = {
 };
 
 export default async function HotspotsPage() {
-  const { hotspots } = await getResearchDataset();
+  const { marketStress, hotspots } = await getResearchDataset();
   const { themes, featured, regime, dataSource, disclaimer } = hotspots;
   const trending = themes.filter((t) => t.id !== featured.id);
   const topTheme = themes[0];
@@ -27,6 +29,9 @@ export default async function HotspotsPage() {
 
   return (
     <div className="space-y-8">
+      <EditionLinks />
+      <PriceCoverage report={marketStress} />
+
       <HotspotHero
         topTheme={topTheme}
         featuredTitle={featured.title}
@@ -56,7 +61,7 @@ export default async function HotspotsPage() {
         <div className="mb-3 flex items-end justify-between">
           <div>
             <div className="section-label">Trending Themes</div>
-            <p className="mt-1 text-[12.5px] text-ink-muted">Ranked by live signal strength derived from in-universe proxies and the market regime.</p>
+            <p className="mt-1 text-[12.5px] text-ink-muted">Ranked by signal strength derived from in-universe proxies and the market regime.</p>
           </div>
         </div>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -143,7 +148,7 @@ export default async function HotspotsPage() {
       <MethodologyCallout
         items={[
           "Themes, catalysts, and proxy baskets come from configured templates in src/lib/agents/catalystMapper.ts — not live news.",
-          "Signal strength is computed from in-universe proxy factor reads (momentum, breadth, volatility) and the live market-stress regime.",
+          "Signal strength is computed from in-universe proxy factor reads (momentum, breadth, volatility) and the measured market-stress regime.",
           "Scenario impact ranges are estimates for the public-market proxy basket, modulated by the current regime — not price predictions for any name or private company.",
           "Out-of-universe proxies are labeled reference-only and carry no live factor read; connect a live news/search API for production.",
         ]}
@@ -215,7 +220,7 @@ function HotspotHero({
             Catalyst themes mapped into auditable public-market proxy baskets.
           </h1>
           <p className="mt-5 max-w-2xl text-[14.5px] leading-7 text-ink-muted">
-            FactorForge detects configured market themes, scores their proxy baskets against the live market regime, and renders bull/base/bear scenario ranges for research review.
+            FactorForge detects configured market themes, scores their proxy baskets against the measured market regime, and renders bull/base/bear scenario ranges for research review.
           </p>
           <p className="mt-3 max-w-2xl text-[12.5px] leading-relaxed text-ink-soft">
             SpaceX is treated as a private-market catalyst only. The app never presents it as a public tradable stock, and scenario ranges are proxy-basket estimates rather than price predictions.

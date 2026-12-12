@@ -58,3 +58,8 @@ export function sampleExportMatches(sample: WritingSample, exported: { contentHa
 }
 
 export type WritingSample = ReturnType<typeof buildWritingSample>;
+
+export function formatSampleCitation(sample: WritingSample, siteUrl: string): string {
+  const url = new URL(`/research/${encodeURIComponent(sample.projectId)}/sample`, siteUrl);
+  return `${sample.author} (${sample.asOfUtc}). ${sample.title}\nFactorForge · ${sample.researchVersion}\n${url.href}`;
+}

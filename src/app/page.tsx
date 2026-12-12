@@ -1,3 +1,4 @@
+import { EditionLinks } from "@/components/events/EditionLinks";
 import Link from "next/link";
 import { ArrowRight, BookOpenCheck, FileSearch, FlaskConical, Layers, LineChart, MessagesSquare, Network, Radar, Sparkles } from "lucide-react";
 import QualityPanel from "@/components/intel/QualityPanel";
@@ -46,15 +47,16 @@ export default function ResearchHomePage() {
         <div className="border-b border-line p-6 md:px-10 md:py-6">
           <p className="text-[13px] font-medium text-ink-soft">FactorForge</p>
           <h1 id="home-title" className="mt-1.5 max-w-[40ch] text-[24px] font-semibold leading-[1.15] text-ink md:text-[30px]">
-            An independent equity research workbench for examining business events, tracing evidence, and documenting how research views change.
+            Equity research, from company filings to market reaction.
           </h1>
           <p className="mt-2 max-w-[80ch] text-[13.5px] leading-relaxed text-ink-muted">
-            Built from public sources. Every claim states whether it is verified, interpretation is labelled as such, and when a view changes the earlier wording is kept and dated. A research draft, not investment advice; no live trading, and not a proven forecasting tool.
+            Review the latest company disclosures, compare closing prices and trace earlier investment theses to their sources. Research only.
           </p>
         </div>
+        <div className="border-b border-line bg-paper px-4 py-5 md:px-10"><EditionLinks /></div>
         <div className="grid xl:grid-cols-[1.5fr_1fr]">
           <div className="p-6 md:px-10 md:py-7">
-            <p className="text-[13px] font-medium text-accent">Start here · featured research case</p>
+            <p className="text-[13px] font-medium text-accent">From the archive · featured research case</p>
             <div className="mt-1.5 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
               <h2 className="max-w-[34ch] text-[22px] font-semibold leading-snug text-ink md:text-[26px]">
                 <Link href={featured.briefHref} className="hover:text-accent">{featured.title}</Link>
@@ -275,7 +277,7 @@ export default function ResearchHomePage() {
           </div>
         </Panel>
         <Panel eyebrow="Research quality" title="Featured project checks">
-          <QualityPanel checks={view.quality} projectId={pid} compact />
+          <QualityPanel checks={view.quality} projectId={pid} focusTickers={view.config.companies.filter((company) => company.focus).map((company) => company.ticker)} compact />
         </Panel>
       </div>
 

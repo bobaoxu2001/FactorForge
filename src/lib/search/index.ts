@@ -1,11 +1,14 @@
+import { UPDATES } from "@/data/updates/edition";
 import { GLOSSARY } from "@/data/glossary";
 import { STRATEGY_CATALOG } from "@/data/strategyCatalog";
 import { UNIVERSE } from "@/data/watchlist";
+import { RESEARCH_PROJECTS } from "@/data/research/projects";
 
 export interface SearchItem {
   title: string;
   href: string;
-  category: "Route" | "Symbol" | "Strategy" | "Factor" | "Report" | "Glossary" | "Maintainer";
+  category: "Route" | "Company" | "Symbol" | "Strategy" | "Factor" | "Report" | "Glossary" | "Maintainer"
+    | "Evidence" | "Claim" | "Source" | "Figure" | "Research test" | "Market window" | "Thesis" | "Event";
   description: string;
   keywords: string[];
 }
@@ -41,14 +44,14 @@ const ROUTE_ITEMS: SearchItem[] = [
   },
   {
     title: "AI data-center restrictions and the 5 Nov 2026 selloff",
-    href: "/events/ai-datacenter-shock",
+    href: "/events/ai-datacenter-shock/brief",
     category: "Report",
-    description: "New York and Texas permit pauses, post-election restriction risk, the Nasdaq −5.5% day, exposure map and scenarios.",
+    description: "Public-source brief on policy risk, company economics and the 5 November selloff; causality remains unestablished.",
     keywords: ["ai", "data center", "moratorium", "texas", "new york", "nasdaq", "nvda", "vrt", "ceg", "vst", "power", "grid"],
   },
   {
     title: "Binance security incident, 29 Oct 2026",
-    href: "/events/binance-breach",
+    href: "/events/binance-breach/brief",
     category: "Report",
     description: "What failed, frozen versus recovered, AI-tool role, and transmission to crypto assets and US-listed crypto and security stocks.",
     keywords: ["binance", "hack", "breach", "crypto", "bnb", "btc", "coin", "cybersecurity", "frozen"],
@@ -218,7 +221,7 @@ const ROUTE_ITEMS: SearchItem[] = [
     title: "Trade Simulator",
     href: "/simulator",
     category: "Route",
-    description: "Interactive paper-trading desk: virtual cash, buy/sell at real prices, live return. No broker.",
+    description: "Practice with virtual cash at the displayed close. Each symbol shows its price source and date.",
     keywords: ["simulator", "simulate", "paper trade", "buy", "sell", "virtual", "practice", "game", "return", "portfolio", "炒股", "模拟"],
   },
   {
@@ -258,6 +261,43 @@ const ROUTE_ITEMS: SearchItem[] = [
   },
 ];
 
+/** Derive company coverage and briefs from the project registry, not the quant universe. */
+const RESEARCH_ITEMS: SearchItem[] = RESEARCH_PROJECTS.flatMap((project) => [
+  {
+    title: `${project.industry} · one-page brief`,
+    href: `/research/${project.id}/sample`,
+    category: "Report" as const,
+    description: `Read the conclusion, evidence, limitations and next validation steps for ${project.title}`,
+    keywords: [project.id, project.industry, "brief", "sample", "one page", "research"],
+  },
+  ...project.companies.map((company) => ({
+    title: company.ticker,
+    href: `/research/${project.id}/companies/${company.ticker}`,
+    category: "Company" as const,
+    description: `${company.displayName} — ${company.researchAngle}`,
+    keywords: [company.ticker, company.displayName, company.businessModel, project.id, project.industry, "company", "research", "filings", "margins", "valuation"],
+  })),
+]);
+
+/** All case stages are reachable without downloading source ledgers. */
+const CASE_PAGES = [
+  ["evidence", "evidence", "Inspect dated sources, individual claims and verification limits.", "sources verification citations"],
+  ["impact", "business impact", "Trace company exposure, economic mechanisms and assumptions.", "company exposure economics"],
+  ["", "updates", "Review the dated changes to claims, assessments and theses.", "history corrections revisions"],
+  ["market", "market reaction", "Compare event windows and benchmark results.", "selloff prices benchmark"],
+  ["scenarios", "scenarios", "Inspect recorded forecasts and their assumptions.", "forecast ranges"],
+  ["memo", "memo", "Read the case assessment and supporting analysis.", "research report"],
+] as const;
+const EVENT_RESEARCH_ITEMS: SearchItem[] = ROUTE_ITEMS
+  .filter((item) => item.href.startsWith("/events/") && item.href.endsWith("/brief"))
+  .flatMap((item) => CASE_PAGES.map(([path, label, description, keywords]) => ({
+    title: `${item.title} · ${label}`,
+    href: item.href.slice(0, -"/brief".length) + (path ? `/${path}` : ""),
+    category: "Report" as const,
+    description,
+    keywords: [...item.keywords, keywords],
+  })));
+
 /** One entry per strategy detail page, straight from the catalog. */
 const STRATEGY_ITEMS: SearchItem[] = STRATEGY_CATALOG.map((definition) => ({
   title: definition.name,
@@ -272,7 +312,7 @@ const SYMBOL_ITEMS: SearchItem[] = UNIVERSE.map((constituent) => ({
   title: constituent.symbol,
   href: `/strategies?symbol=${constituent.symbol}`,
   category: "Symbol" as const,
-  description: `${constituent.name} — filter strategy results for ${constituent.symbol}.`,
+  description: `${constituent.name} — compare backtests for ${constituent.symbol}.`,
   keywords: [
     constituent.symbol.toLowerCase(),
     constituent.name.toLowerCase(),
@@ -301,34 +341,60 @@ const GLOSSARY_ITEMS: SearchItem[] = GLOSSARY.map((entry) => ({
 
 export const SEARCH_ITEMS: SearchItem[] = [
   ...ROUTE_ITEMS,
+  {
+    title: "Market updates",
+    href: "/updates",
+    category: "Route",
+    description: "December filings, stock price comparisons and upcoming events.",
+    keywords: ["closing prices", "weekly closes", "latest news", "market calendar", "Fed", "Oracle", "AVGO", "Broadcom", "ORCL", "行情", "最新", "日历"],
+  },
+  ...UPDATES.map((item) => ({
+    title: item.ticker + " · " + item.label + " · " + item.headline,
+    href: item.href,
+    category: "Report" as const,
+    description: item.summary,
+    keywords: [...item.keywords],
+  })),
+  ...RESEARCH_ITEMS,
+  ...EVENT_RESEARCH_ITEMS,
   ...STRATEGY_ITEMS,
   ...SYMBOL_ITEMS,
   ...GLOSSARY_ITEMS,
 ];
 
-export function searchItems(query: string, limit = 8): SearchItem[] {
-  const normalized = query.trim().toLowerCase();
+const normalize = (value: string) => value.toLowerCase().replace(/[$]/g, "").replace(/[-–—/·:#\[\]]+/g, " ").replace(/\s+/g, " ").trim();
+
+export function searchItems(query: string, limit = 8, references: readonly SearchItem[] = []): SearchItem[] {
+  if (limit <= 0) return [];
+  const normalized = normalize(query);
   if (!normalized) return SEARCH_ITEMS.slice(0, limit);
   const terms = normalized.split(/\s+/).filter(Boolean);
-  return SEARCH_ITEMS
+  return [...SEARCH_ITEMS, ...references]
     .map((item) => {
-      const haystack = [
+      const title = normalize(item.title);
+      const keywords = item.keywords.map(normalize);
+      const haystack = normalize([
         item.title,
         item.category,
         item.description,
         ...item.keywords,
-      ].join(" ").toLowerCase();
+      ].join(" "));
+      // A multi-word request must match every word: "Binance evidence"
+      // must not return unrelated freight evidence just for sharing one term.
+      if (!terms.every((term) => haystack.includes(term))) return { item, score: 0, exact: false };
+      // An exact citation must win even over a longer ID that contains every word.
+      const exact = title === normalized || (item.href === "/updates/anthropic" && normalized === "ant") || (item.category === "Evidence" && title === `ev ${normalized}`);
       const score = terms.reduce((sum, term) => {
-        if (item.title.toLowerCase() === term) return sum + 8;
-        if (item.title.toLowerCase().includes(term)) return sum + 5;
-        if (item.keywords.some((keyword) => keyword.toLowerCase().includes(term))) return sum + 3;
+        if (title === term) return sum + 8;
+        if (title.includes(term)) return sum + 5;
+        if (keywords.some((keyword) => keyword.includes(term))) return sum + 3;
         if (haystack.includes(term)) return sum + 1;
         return sum;
       }, 0);
-      return { item, score };
+      return { item, score, exact };
     })
     .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title))
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || Number(b.item.category === "Company") - Number(a.item.category === "Company") || a.item.title.localeCompare(b.item.title))
     .slice(0, limit)
     .map(({ item }) => item);
 }

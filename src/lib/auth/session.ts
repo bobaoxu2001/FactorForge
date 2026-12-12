@@ -1,4 +1,5 @@
 import "server-only";
+import { configuredSessionPassword, DEVELOPMENT_SESSION_PASSWORD, MIN_SESSION_PASSWORD_LENGTH } from "@/lib/config/sessionPassword";
 import { cookies } from "next/headers";
 import { getIronSession, type SessionOptions } from "iron-session";
 
@@ -9,25 +10,23 @@ export interface SessionData {
 
 const COOKIE_NAME = "factorforge_session";
 
-const DEV_SECRET = "factorforge-dev-secret-do-not-use-in-production-_______";
-
 // Sessions expire after 7 days. iron-session re-derives the cookie maxAge from
 // this, so an idle cookie stops being accepted instead of living forever.
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 
 function password(): string {
   const value = process.env.SESSION_PASSWORD;
-  if (value && value.length >= 32) return value;
+  if (configuredSessionPassword(value)) return value;
 
   // Iron-session refuses passwords shorter than 32 chars. Production must set
   // a long random SESSION_PASSWORD — booting with a publicly-known default
   // would mean any attacker could forge session cookies.
   if (process.env.NODE_ENV === "production") {
     throw new Error(
-      "SESSION_PASSWORD must be set to a random string of at least 32 characters in production",
+      `SESSION_PASSWORD must be set to a random string of at least ${MIN_SESSION_PASSWORD_LENGTH} characters in production`,
     );
   }
-  return DEV_SECRET;
+  return DEVELOPMENT_SESSION_PASSWORD;
 }
 
 export function sessionOptions(): SessionOptions {

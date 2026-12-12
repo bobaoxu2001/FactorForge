@@ -162,6 +162,19 @@ describe("buildModelPortfolioPerformance — Since May simulated model portfolio
     expect(data.benchmarkCurve.length).toBe(data.equityCurve.length);
   });
 
+  it("uses only a benchmark that spans both ends of the model portfolio window", () => {
+    const input = baseInput();
+    input.pricesBySymbol.SPY.prices = input.pricesBySymbol.SPY.prices.slice(2);
+    expect(buildModelPortfolioPerformance(input).primaryBenchmarkSymbol).toBe("QQQ");
+    input.pricesBySymbol.QQQ.prices.pop();
+    const result = buildModelPortfolioPerformance(input);
+    expect(result.primaryBenchmarkSymbol).toBeNull();
+    expect(result.benchmarkReturn).toBeNull();
+    expect(result.excessReturn).toBeNull();
+    expect(result.benchmarkCurve[0].spy).toBeNull();
+    expect(result.benchmarkCurve.at(-1)?.qqq).toBeNull();
+  });
+
   it("computes drawdown, win rate, and Sharpe from the portfolio curve", () => {
     const data = buildModelPortfolioPerformance(baseInput());
     expect(data.maxDrawdown).toBeCloseTo(0, 6); // monotonic up
@@ -265,4 +278,14 @@ describe("buildModelPortfolioPerformance — Since May simulated model portfolio
     expect(headline.toLowerCase()).not.toContain("guaranteed");
     expect(headline.toLowerCase()).not.toContain("we made");
   });
+});
+
+it("annualizes the model's actual return intervals, excluding the starting observation", () => {
+  const closes: Array<[string, number]> = Array.from({ length: 61 }, (_, i) => [
+    new Date(Date.UTC(2026, 4, 1 + i)).toISOString().slice(0, 10), 100 * 1.001 ** i,
+  ]);
+  const strategy = makeResult("test", "Test", "AAA", closes);
+  const model = buildModelPortfolioPerformance({ radarCandidates: [], strategyResults: [strategy], pricesBySymbol: {} });
+  expect(model.annualizedReturn).toBeCloseTo(1.001 ** 252 - 1, 10);
+  expect(model.sharpe).toBe(0);
 });

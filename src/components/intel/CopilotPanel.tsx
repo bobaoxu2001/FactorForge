@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { COPILOT_TASKS, type CopilotResponse, type CopilotTask, type Statement } from "@/lib/intel/copilotTypes";
 import { newId } from "@/lib/intel/workspace";
-import { EvidenceLinks, OriginChip, StatusChip } from "./ui";
+import { CitedText, EvidenceLinks, OriginChip, StatusChip } from "./ui";
 import { useWorkspace } from "./useWorkspace";
 
 interface Props {
@@ -35,7 +35,8 @@ function Block({ title, items, projectId, tone }: { title: string; items: Statem
 
 /** Generated work product carries its actual AI or template origin. */
 export default function CopilotPanel({ projectId, hypotheses, tickers, stakeholders, llmConfigured }: Props) {
-  const { dispatch } = useWorkspace();
+  const { state, dispatch, ready } = useWorkspace();
+  const drafts = state.drafts.filter((d) => d.projectId === projectId);
   const [task, setTask] = useState<CopilotTask>("research-plan");
   const [question, setQuestion] = useState("");
   const [text, setText] = useState("");
@@ -46,17 +47,26 @@ export default function CopilotPanel({ projectId, hypotheses, tickers, stakehold
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [answer, setAnswer] = useState<CopilotResponse | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const saved = drafts.some((draft) => draft.id === savedId);
 
   const run = async () => {
     setLoading(true);
     setError(null);
-    setSaved(false);
+    setSavedId(null);
+    setAnswer(null);
     try {
       const res = await fetch("/api/research/copilot", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ projectId, task, question: question || undefined, text: NEEDS_TEXT.includes(task) ? text : undefined, allowAi, hypothesisId: hypothesisId || undefined, ticker, stakeholderId }),
+        body: JSON.stringify({
+          projectId, task, question: question || undefined,
+          text: NEEDS_TEXT.includes(task) ? text : undefined,
+          allowAi: NEEDS_TEXT.includes(task) && allowAi,
+          hypothesisId: task === "hypotheses" || task === "evidence-check" ? hypothesisId || undefined : undefined,
+          ticker: task === "explain-financials" ? ticker : undefined,
+          stakeholderId: task === "interview-guide" ? stakeholderId : undefined,
+        }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
@@ -69,17 +79,24 @@ export default function CopilotPanel({ projectId, hypotheses, tickers, stakehold
   };
 
   const saveDraft = () => {
-    if (!answer) return;
+    if (!answer || saved) return;
+    const format = (label: string, statements: Statement[]) => statements.map(
+      (s) => `${label}: ${s.text}${s.evidenceIds.length ? ` [${s.evidenceIds.join(", ")}]` : ""}`,
+    );
     const body = [
-      ...answer.facts.map((s) => `FACT: ${s.text} [${s.evidenceIds.join(", ")}]`),
-      ...answer.calculations.map((s) => `CALC: ${s.text} [${s.evidenceIds.join(", ")}]`),
-      ...answer.interpretation.map((s) => `INTERPRETATION: ${s.text}`),
-      ...answer.hypotheses.map((s) => `HYPOTHESIS: ${s.text}`),
-      ...answer.missing.map((s) => `MISSING: ${s.text}`),
+      ...answer.warnings.map((w) => `WARNING: ${w}`),
+      ...format("FACT", answer.facts),
+      ...format("CALC", answer.calculations),
+      ...format("INTERPRETATION", answer.interpretation),
+      ...format("HYPOTHESIS", answer.hypotheses),
+      ...format("MISSING", answer.missing),
       ...answer.followUps.map((f) => `FOLLOW-UP: ${f}`),
     ].join("\n");
-    const error = dispatch({ type: "draft/save", draft: { id: newId("draft"), projectId, origin: answer.origin, task, title: COPILOT_TASKS.find((t) => t.id === task)?.label ?? task, body, createdAt: new Date().toISOString() } });
-    setSaved(!error);
+    const id = newId("draft");
+    const title = COPILOT_TASKS.find((t) => t.id === answer.task)?.label ?? answer.task;
+    const error = dispatch({ type: "draft/save", draft: { id, projectId, origin: answer.origin, task: answer.task, title, body, createdAt: new Date().toISOString() } });
+    if (error) setError(error);
+    else setSavedId(id);
   };
 
   const input = "rounded-lg border border-line bg-paper px-2.5 py-1.5 text-[12.5px] text-ink focus:border-accent/50 focus:outline-none";
@@ -92,7 +109,7 @@ export default function CopilotPanel({ projectId, hypotheses, tickers, stakehold
           <span className={`chip ${llmConfigured ? "border-emerald-600/35 text-emerald-700" : "border-amber-600/35 text-amber-800"}`}>{llmConfigured ? "Live AI · citation checks" : "Demo · source-linked templates"}</span>
         </div>
         <label className="block text-[11px] text-ink-soft">Workflow
-          <select value={task} onChange={(e) => setTask(e.target.value as CopilotTask)} className={`${input} mt-1 w-full`}>
+          <select value={task} onChange={(e) => { setTask(e.target.value as CopilotTask); setAllowAi(false); }} className={`${input} mt-1 w-full`}>
             {COPILOT_TASKS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
           </select>
         </label>
@@ -115,16 +132,17 @@ export default function CopilotPanel({ projectId, hypotheses, tickers, stakehold
           </label>
         )}
         <label className="block text-[11px] text-ink-soft">Question (optional)
-          <textarea value={question} onChange={(e) => setQuestion(e.target.value)} rows={2} maxLength={1000} placeholder="e.g. How much of KNX's revenue growth could be fuel surcharge?" className={`${input} mt-1 w-full`} />
+          <textarea value={question} onChange={(e) => { setQuestion(e.target.value); setAllowAi(false); }} rows={2} maxLength={1000} placeholder="e.g. How much of KNX's revenue growth could be fuel surcharge?" className={`${input} mt-1 w-full`} />
         </label>
+        {llmConfigured && <p className="text-[11px] text-ink-soft">Questions may go to DeepSeek. Leave out private or confidential details.</p>}
         {NEEDS_TEXT.includes(task) && (
           <div className="space-y-1">
             <label className="block text-[11px] text-ink-soft">Your notes or document text
-              <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} maxLength={12000} placeholder="Paste interview notes you recorded, or an excerpt from a document you are licensed to use." className={`${input} mt-1 w-full`} />
+              <textarea value={text} onChange={(e) => { setText(e.target.value); setAllowAi(false); }} rows={6} maxLength={12000} placeholder="Paste interview notes you recorded, or an excerpt from a document you are licensed to use." className={`${input} mt-1 w-full`} />
             </label>
             <label className="flex items-start gap-2 text-[11.5px] text-ink-muted">
               <input type="checkbox" checked={allowAi} onChange={(e) => setAllowAi(e.target.checked)} className="mt-0.5" />
-              Allow sending this text (emails and phone numbers redacted) to the configured AI model. Unchecked: analysed by deterministic rules on the server and not forwarded. Text with possible MNPI is never forwarded.
+              Allow sending this text to the configured AI model. Without permission, the server analyses pasted text using rules. Detected contact details are redacted and flagged confidential material stays on the server.
             </label>
           </div>
         )}
@@ -140,7 +158,7 @@ export default function CopilotPanel({ projectId, hypotheses, tickers, stakehold
           <>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2"><OriginChip origin={answer.origin} /><span className="text-[11.5px] text-ink-muted">{answer.source === "deepseek" ? "DeepSeek · citation IDs checked; claim support requires review" : "Source-linked rules and templates"}</span></div>
-              <button onClick={saveDraft} className="text-[12px] text-accent hover:text-ink">{saved ? "Saved to workspace drafts" : "Save as draft"}</button>
+              <button onClick={saveDraft} disabled={!ready || saved} className="text-[12px] text-accent hover:text-ink disabled:text-ink-muted">{saved ? "Saved to workspace drafts" : "Save as draft"}</button>
             </div>
             {answer.warnings.length > 0 && <div className="space-y-1 rounded-md border border-amber-600/25 bg-amber-300/[0.06] p-2 text-[11.5px] text-amber-800/90">{answer.warnings.map((w) => <div key={w}>• {w}</div>)}</div>}
             <Block title="Facts (cited)" items={answer.facts} projectId={projectId} tone="text-emerald-700" />
@@ -167,6 +185,26 @@ export default function CopilotPanel({ projectId, hypotheses, tickers, stakehold
           </>
         )}
       </div>
+
+      <section id="saved-drafts" aria-labelledby="saved-drafts-title" className="card min-w-0 scroll-mt-32 p-4 xl:col-span-2">
+        <h3 id="saved-drafts-title" className="text-[14px] font-semibold text-ink">Saved drafts ({ready ? drafts.length : "…"})</h3>
+        {ready && drafts.length === 0 && <p className="mt-2 text-[12px] text-ink-soft">Save a response to revisit it in this browser. Workspace exports include these drafts.</p>}
+        <div className="divide-soft mt-2 text-[12.5px]">
+          {drafts.map((draft) => (
+            <details key={draft.id} className="py-2 [overflow-wrap:anywhere]">
+              <summary className="cursor-pointer text-ink">
+                <span className="font-medium">{draft.title}</span>{" "}
+                <time className="num mr-2 text-[11px] text-ink-soft" dateTime={draft.createdAt}>{new Date(draft.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</time>
+                <OriginChip origin={draft.origin} />
+              </summary>
+              <p className="my-3 whitespace-pre-wrap leading-relaxed text-ink-muted"><CitedText text={draft.body} projectId={projectId} /></p>
+              <button onClick={() => {
+                if (window.confirm("Delete this draft from your workspace? This cannot be undone.")) dispatch({ type: "draft/delete", id: draft.id });
+              }} className="text-[12px] text-rose-700 hover:underline">Delete draft</button>
+            </details>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

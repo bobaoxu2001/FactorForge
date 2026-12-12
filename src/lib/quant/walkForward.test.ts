@@ -14,7 +14,7 @@ function dates(n: number): string[] {
 function buildResult(
   options: {
     equityFn: (i: number) => number;
-    benchEquityFn?: (i: number) => number;
+    benchEquityFn?: (i: number) => number | null;
     trades?: Trade[];
     days?: number;
   },
@@ -156,6 +156,17 @@ describe("rolling walk-forward evaluation", () => {
     expect(evaluateRollingWalkForward(result)).toBeNull();
   });
 
+  it("excludes uncovered OOS windows from the beat rate and leaves an entirely missing benchmark unavailable", () => {
+    const days = 500;
+    const inputs = { equityFn: (i: number) => 100_000 + i, trades: steadyTrades(days), days };
+    const report = evaluateRollingWalkForward(buildResult({ ...inputs, benchEquityFn: (i) => i >= 300 ? 100_000 : null }))!;
+    expect(report.windows[0].outOfSample.excessReturn).toBeNull();
+    expect(report.windows.at(-1)?.outOfSample.excessReturn).toBeGreaterThan(0);
+    expect(report.oosBeatBenchmarkShare).toBe(1);
+    const missing = evaluateRollingWalkForward(buildResult({ ...inputs, benchEquityFn: () => null }));
+    expect(missing?.oosBeatBenchmarkShare).toBeNull();
+  });
+
   it("cuts sequential, contiguous OOS windows after the burn-in", () => {
     const days = 500;
     const result = buildResult({ equityFn: (i) => 100_000 + i * 10, trades: steadyTrades(days), days });
@@ -220,5 +231,81 @@ describe("rolling walk-forward evaluation", () => {
         buildResult({ equityFn: (i) => 100_000 * (1 + 0.0003 * i), trades: steadyTrades(days), days }),
       );
     expect(build()).toEqual(build());
+  });
+});
+
+function closedTrade(calendar: string[], entry: number, exit: number, pnl: number): Trade {
+  return {
+    entryDate: calendar[entry], exitDate: calendar[exit], entryPrice: 100, exitPrice: 100 + pnl,
+    shares: 1, fees: 0, slippage: 0, pnl, returnPct: pnl / 100, holdingDays: exit - entry,
+    exitReason: "test",
+  };
+}
+
+describe("walk-forward boundaries", () => {
+  it("marks open positions to the cutoff close and counts each realized P&L at exit only", () => {
+    const calendar = dates(120);
+    const splitDate = calendar[60];
+    const evaluate = (laterPnl: number) => evaluateWalkForward(buildResult({
+      days: 120,
+      equityFn: (i) => i < 50 ? 100 : i < 60 ? 120 : i === 60 ? 90 : 90 + laterPnl,
+      trades: [
+        closedTrade(calendar, 10, 30, 20),
+        closedTrade(calendar, 40, 60, -30),
+        closedTrade(calendar, 60, 61, laterPnl),
+      ],
+    }), { splitDate })!;
+    const split = evaluate(-9);
+    expect(split.inSample).toEqual(evaluate(50).inSample);
+    expect(split.inSample).toMatchObject({ tradeCount: 2, winRate: 0.5, maxDrawdown: -0.25 });
+    expect(split.inSample.totalReturn).toBeCloseTo(-0.10);
+    expect(split.outOfSample).toMatchObject({ tradeCount: 1, winRate: 0 });
+    expect(split.outOfSample.totalReturn).toBeCloseTo(-0.10);
+    expect(split.outOfSample.maxDrawdown).toBeCloseTo(-0.10);
+    expect(split.degradation.winRate).toBe(-0.5);
+    expect(split.verdict).toBe("insufficient sample");
+    expect(split.splitRatio).toBeCloseTo(60 / 119);
+  });
+
+  it("cannot borrow trades from later rolling windows or report win rates without exits", () => {
+    const calendar = dates(500);
+    const result = buildResult({
+      days: 500, equityFn: (i) => 100 + i / 10,
+      trades: [closedTrade(calendar, 195, 205, 3), closedTrade(calendar, 270, 281, -2)],
+    });
+    const [a, b, c] = evaluateRollingWalkForward(result)!.windows;
+    expect(a.inSample).toMatchObject({ tradeCount: 0, winRate: null });
+    expect(a.outOfSample).toMatchObject({ tradeCount: 1, winRate: 1 });
+    expect(a.degradation.winRate).toBeNull();
+    expect(b.inSample).toMatchObject({ tradeCount: 1, winRate: 1 });
+    expect(b.outOfSample).toMatchObject({ tradeCount: 1, winRate: 0 });
+    expect(c.inSample).toMatchObject({ tradeCount: 2, winRate: 0.5 });
+    expect(c.outOfSample).toMatchObject({ tradeCount: 0, winRate: null });
+    expect(c.degradation.winRate).toBeNull();
+  });
+
+  it("returns no split when an explicit cutoff leaves too little history", () => {
+    const result = buildResult({ equityFn: (i) => 100 + i });
+    for (const splitDate of ["2022-12-31", "2040-01-01", "not-a-date"]) {
+      expect(evaluateWalkForward(result, { splitDate })).toBeNull();
+    }
+  });
+
+  it("uses the last known close on a non-trading cutoff, never a future bar", () => {
+    const result = buildResult({ equityFn: (i) => i <= 200 ? 100 : 150 });
+    const [missing] = result.equityCurve.splice(200, 1);
+    const split = evaluateWalkForward(result, { splitDate: missing.date })!;
+    expect(split.splitDate).toBe(result.equityCurve[199].date);
+    expect(split.inSample.totalReturn).toBe(0);
+    expect(split.outOfSample.totalReturn).toBe(0.5);
+  });
+
+  it("does not amplify floating point noise into a huge Sharpe ratio", () => {
+    const result = buildResult({ equityFn: (i) => 100 * 1.001 ** i });
+    const split = evaluateWalkForward(result)!;
+    expect(split.inSample.sharpe).toBe(0);
+    expect(split.outOfSample.sharpe).toBe(0);
+    expect(split.inSample.annualizedReturn).toBeCloseTo(1.001 ** 252 - 1, 10);
+    expect(split.outOfSample.annualizedReturn).toBeCloseTo(1.001 ** 252 - 1, 10);
   });
 });

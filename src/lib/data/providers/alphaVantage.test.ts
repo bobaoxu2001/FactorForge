@@ -23,12 +23,14 @@ function stubFetch(payload: unknown, ok = true, status = 200) {
 
 describe("fetchAlphaVantageHistoricalPrices", () => {
   beforeEach(() => {
+    vi.useFakeTimers({ now: new Date("2026-06-30T12:00:00Z") });
     process.env.ALPHA_VANTAGE_API_KEY = "test-key";
   });
 
   afterEach(() => {
     delete process.env.ALPHA_VANTAGE_API_KEY;
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it("parses the daily series ascending and honestly labels it unadjusted", async () => {
@@ -66,6 +68,19 @@ describe("fetchAlphaVantageHistoricalPrices", () => {
 
     expect(result.prices).toHaveLength(44);
     expect(result.prices.every((p) => Number.isFinite(p.close))).toBe(true);
+  });
+
+  it("drops impossible and future dates, blank prices, and bars outside their range", async () => {
+    const series = makeSeries(45);
+    const [a, b] = Object.keys(series);
+    series["2026-02-30"] = series[a];
+    series["2026-07-01"] = series[a];
+    series[a]["1. open"] = " ";
+    series[b]["4. close"] = "500";
+    stubFetch({ "Time Series (Daily)": series });
+
+    const result = await fetchAlphaVantageHistoricalPrices("AAPL", "1y");
+    expect(result.quality).toMatchObject({ rows: 43, firstDate: "2026-01-04", lastDate: "2026-02-15" });
   });
 
   it("throws without an API key so the composite tier can fall through", async () => {

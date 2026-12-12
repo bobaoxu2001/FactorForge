@@ -12,7 +12,7 @@ export default function WorkspaceSummary({ projectId }: { projectId: string }) {
   const probabilities = ready ? Object.keys(state.scenarioProbabilities).length : 0;
   const items: Array<[string, number, string]> = [
     ["Interviews recorded", interviews, `/research/${projectId}/primary`],
-    ["Copilot drafts saved", drafts, `/research/${projectId}/copilot`],
+    ["Copilot drafts saved", drafts, `/research/${projectId}/copilot#saved-drafts`],
     ["Memo sections edited", edits, `/research/${projectId}/memo`],
     ["Scenario probability sets", probabilities, `/research/${projectId}/thesis`],
   ];

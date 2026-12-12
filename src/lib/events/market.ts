@@ -31,6 +31,8 @@ export interface PriceSeries {
 }
 
 export interface AlignedReturns {
+  /** First common close. Returns begin one bar later. */
+  firstClose: string | null;
   dates: string[];
   asset: number[];
   bench: number[] | null;
@@ -44,12 +46,14 @@ export function alignReturns(asset: PriceSeries, bench: PriceSeries | null): Ali
   const a: number[] = [];
   const b: number[] = [];
   const v: number[] = [];
+  let firstClose: string | null = null;
   let prevA: number | null = null;
   let prevB: number | null = null;
   for (let i = 0; i < asset.dates.length; i++) {
     const d = asset.dates[i];
     const j = benchIdx?.get(d);
     if (benchIdx && j === undefined) continue; // keep only shared dates so both returns span the same interval
+    firstClose ??= d;
     const pa = asset.adj[i];
     const pb = bench && j !== undefined ? bench.adj[j] : null;
     if (prevA !== null && (pb === null || prevB !== null)) {
@@ -61,7 +65,7 @@ export function alignReturns(asset: PriceSeries, bench: PriceSeries | null): Ali
     prevA = pa;
     prevB = pb;
   }
-  return { dates, asset: a, bench: bench ? b : null, volume: v };
+  return { firstClose, dates, asset: a, bench: bench ? b : null, volume: v };
 }
 
 export interface MarketModel {
@@ -123,6 +127,7 @@ export interface WindowResult {
   label: string;
   startDate: string;
   endDate: string | null;
+  /** Observed bars, including for a window still pending. */
   days: number;
   complete: boolean;
   raw: number | null;
@@ -135,6 +140,12 @@ export interface WindowResult {
   /** |t| ≥ 1.96 and placebo share ≤ 5% (with at least 100 placebo windows). */
   significant: boolean;
 }
+
+const MIN_PLACEBOS = 100;
+
+/** Both checks must be measurable before a result can enter a test count. */
+export const canTestWindow = (w?: WindowResult): boolean =>
+  !!w?.complete && w.tStat !== null && w.placeboShare !== null && w.placeboN >= MIN_PLACEBOS;
 
 export type Persistence = "persistent" | "partially-reversed" | "reversed" | "no-significant-reaction" | "insufficient-data";
 
@@ -173,18 +184,20 @@ export function eventStudy(
   const r = alignReturns(asset, bench);
   const eventMs = parseInstant(eventAt, "eventAt");
   const day0 = firstReactionIndex(r.dates, eventMs, asset.calendar);
+  const hasBaseline = r.firstClose !== null && barCloseInstant(r.firstClose, asset.calendar) <= eventMs;
   const empty = (persistenceNote: string): EventStudy => ({
     symbol: asset.symbol,
     benchmark: bench?.symbol ?? null,
     calendar: asset.calendar,
     day0: null,
-    lastPreEventBar: r.dates.at(-1) ?? null,
+    lastPreEventBar: hasBaseline ? r.dates.at(-1) ?? r.firstClose : null,
     model: { method: bench ? "market-model" : "raw", alpha: 0, beta: 0, residualSd: Number.NaN, n: 0, meanBench: 0, sxx: 0, from: null, to: null },
     windows: [],
     volumeRatio: null,
     persistence: "insufficient-data",
     persistenceNote,
   });
+  if (!hasBaseline) return empty("No common closing price at or before the event.");
   if (day0 < 0) return empty("No bar has closed since the event.");
 
   // Estimation window ends 10 bars before day 0 so pre-event leakage stays out of the baseline.
@@ -196,8 +209,14 @@ export function eventStudy(
     const endWanted = day0 + e;
     const end = Math.min(endWanted, r.asset.length - 1);
     const complete = endWanted <= r.asset.length - 1;
-    if (start > r.asset.length - 1) {
-      return { label: `[${s},${e}]`, startDate: r.dates[day0], endDate: null, days: e - s + 1, complete: false, raw: null, benchmark: null, abnormal: null, tStat: null, placeboShare: null, placeboN: 0, significant: false };
+    if (!complete) {
+      // Keep the observed span for overlap checks. A partial two-bar move
+      // cannot stand in for the eventual five- or twenty-bar outcome.
+      return {
+        label: `[${s},${e}]`, startDate: r.dates[start] ?? r.dates[day0], endDate: start <= end ? r.dates[end] : null,
+        days: Math.max(0, end - start + 1), complete: false, raw: null, benchmark: null, abnormal: null,
+        tStat: null, placeboShare: null, placeboN: 0, significant: false,
+      };
     }
     const idx = Array.from({ length: end - start + 1 }, (_, k) => start + k);
     const raw = compound(idx.map((i) => r.asset[i]));
@@ -210,7 +229,7 @@ export function eventStudy(
     let placeboN = 0;
     let asLarge = 0;
     let rolling = 0;
-    const firstPlacebo = Math.max(1, day0 - PLACEBO_LOOKBACK);
+    const firstPlacebo = Math.max(0, day0 - PLACEBO_LOOKBACK);
     for (let i = firstPlacebo; i < day0; i++) {
       rolling += r.asset[i] - expected(i);
       if (i - firstPlacebo >= L) rolling -= r.asset[i - L] - expected(i - L);
@@ -220,7 +239,7 @@ export function eventStudy(
       }
     }
     const placeboShare = placeboN ? asLarge / placeboN : null;
-    const significant = tStat !== null && Math.abs(tStat) >= 1.96 && placeboShare !== null && placeboN >= 100 && placeboShare <= 0.05;
+    const significant = tStat !== null && Math.abs(tStat) >= 1.96 && placeboShare !== null && placeboN >= MIN_PLACEBOS && placeboShare <= 0.05;
     return { label: `[${s},${e}]`, startDate: r.dates[start], endDate: r.dates[end], days: L, complete, raw, benchmark, abnormal, tStat, placeboShare, placeboN, significant };
   });
 
@@ -231,7 +250,9 @@ export function eventStudy(
   const w4 = results.find((w) => w.label === "[0,4]");
   let persistence: Persistence = "insufficient-data";
   let persistenceNote = "Fewer than five bars since day 0.";
-  if (w0?.abnormal != null && w0.tStat != null && !w0.significant) {
+  if (!canTestWindow(w0)) {
+    persistenceNote = "Insufficient history or variation to assess the day-0 reaction.";
+  } else if (w0?.abnormal != null && w0.tStat != null && !w0.significant) {
     persistence = "no-significant-reaction";
     const placebo = w0.placeboShare === null ? "" : `; ${(w0.placeboShare * 100).toFixed(1)}% of the previous ${w0.placeboN} sessions moved at least as much`;
     persistenceNote = `Day-0 abnormal return is within normal noise (|t| = ${Math.abs(w0.tStat).toFixed(1)}${placebo}).`;
@@ -255,7 +276,7 @@ export function eventStudy(
     benchmark: bench?.symbol ?? null,
     calendar: asset.calendar,
     day0: r.dates[day0],
-    lastPreEventBar: day0 > 0 ? r.dates[day0 - 1] : null,
+    lastPreEventBar: day0 > 0 ? r.dates[day0 - 1] : r.firstClose,
     model,
     windows: results,
     volumeRatio,

@@ -98,6 +98,27 @@ describe("evidence on a link", () => {
     expect(r.admissible).toBe(false);
     expect(r.note).toMatch(/not read/);
     expect(resolveClaimEvidence(claim, [{ ...blocked, retrieval: "read" }], NOW).available).toBe(true);
+    const later = { ...blocked, retrieval: "read" as const, retrievedAt: "2026-11-09T00:00:00Z" };
+    expect(resolveClaimEvidence(claim, [later], NOW).admissible).toBe(false);
+  });
+
+  it("withholds market moves until the close, including evidence labels and company observations", () => {
+    const before = "2026-11-04T20:59:59Z";
+    const closed = "2026-11-04T21:00:00Z";
+    const id = "MKT:W-A-ELECT:VST";
+    const earlier = evidenceResolver(AI_DATACENTER_CASE, before)(id);
+    expect(earlier).toMatchObject({ available: false, admissible: false });
+    expect(earlier.label).not.toContain("%");
+    expect(impacts(AI_DATACENTER_CASE, before).find((i) => i.ticker === "VST")!.observed).toBeNull();
+    expect(evidenceResolver(AI_DATACENTER_CASE, closed)(id).admissible).toBe(true);
+    expect(impacts(AI_DATACENTER_CASE, closed).find((i) => i.ticker === "VST")!.observed).not.toBeNull();
+  });
+
+  it("only admits a company disclosure once it was actually read", () => {
+    const id = "FIG:VST-TX-SHARE-9M";
+    const before = evidenceResolver(AI_DATACENTER_CASE, "2026-11-08T13:44:59Z")(id);
+    expect(before).toMatchObject({ exists: true, available: false, admissible: false });
+    expect(evidenceResolver(AI_DATACENTER_CASE, "2026-11-08T13:45:00Z")(id).admissible).toBe(true);
   });
 
   it("does not let evidence published or judged after a cutoff support an earlier assessment", () => {
@@ -213,11 +234,21 @@ describe("measured metrics are labelled for what they measure", () => {
 
   it("shows missing and undisclosed values as such, never as zero", () => {
     const m = measuredMetrics(base);
-    expect(m.find((x) => x.key === "netDebtToMarketValue")!.display).not.toMatch(/^0/);
+    expect(m.find((x) => x.key === "netDebtToMarketValue")).toMatchObject({ state: "missing", value: null, display: "Debt or cash not in the snapshot" });
+    const flat = measuredMetrics({ ...base, netDebtToMarketCap: 0 });
+    expect(flat.find((x) => x.key === "netDebtToMarketValue")).toMatchObject({ state: "measured", value: 0, display: "0%" });
     expect(formatFigure({ value: null, unit: "USD m" })).toBe("Not disclosed");
     expect(formatFigure({ value: 0, unit: "USD m" })).toBe("$0m");
     const vst = exposureRows(AI_DATACENTER_CASE).find((r) => r.ticker === "VST")!;
-    expect(vst.metrics.find((x) => x.key === "netDebtToMarketValue")!.state).toBe("missing");
+    // The original snapshot lacked a field that later Yahoo snapshots supplied.
+    const netDebt = vst.metrics.find((x) => x.key === "netDebtToMarketValue")!;
+    const f = vst.fundamentals;
+    if (f && f.totalCash !== null && f.totalDebt !== null && f.marketCap) {
+      expect(netDebt.state).toBe("measured");
+      expect(netDebt.value).toBeCloseTo((f.totalDebt - f.totalCash) / f.marketCap, 12);
+    } else {
+      expect(netDebt).toMatchObject({ state: "missing", value: null });
+    }
     const txMw = AI_DATACENTER_CASE.companyCases![0].figures.find((f) => f.id === "VST-TX-MW")!;
     expect(formatFigure(txMw)).toBe("Not disclosed");
   });

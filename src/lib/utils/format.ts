@@ -5,10 +5,10 @@ const DASH = "—";
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
-export const pct = (value: number, digits = 1) =>
+export const pct = (value: number | null, digits = 1) =>
   isFiniteNumber(value) ? `${value >= 0 ? "+" : ""}${(value * 100).toFixed(digits)}%` : DASH;
 
-export const pctPlain = (value: number, digits = 1) =>
+export const pctPlain = (value: number | null, digits = 1) =>
   isFiniteNumber(value) ? `${(value * 100).toFixed(digits)}%` : DASH;
 
 export const num = (value: number, digits = 2) =>
@@ -30,8 +30,8 @@ export const compact = (value: number) =>
 // never hardcode the gain color — route it through one of these so losses always
 // render in the loss tone.
 
-export const signedTone = (value: number): "default" | "positive" | "negative" =>
+export const signedTone = (value: number | null): "default" | "positive" | "negative" =>
   isFiniteNumber(value) ? (value >= 0 ? "positive" : "negative") : "default";
 
-export const signedText = (value: number) =>
+export const signedText = (value: number | null) =>
   isFiniteNumber(value) ? (value >= 0 ? "text-emerald-700" : "text-rose-700") : "text-ink";

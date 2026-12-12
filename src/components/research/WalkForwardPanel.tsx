@@ -41,7 +41,7 @@ export default function WalkForwardPanel({ split, rolling }: Props) {
         <span className={`chip ${verdictClass}`}>{split.verdict}</span>
       </div>
       <p className="mt-3 text-[12.5px] leading-relaxed text-ink-muted">
-        Calendar split at <span className="num text-ink">{split.splitDate}</span> ({(split.splitRatio * 100).toFixed(0)}% in-sample). Backtest is unchanged — the engine simply re-derives metrics for each window from the same equity curve. Numbers are not refit; this is an honesty check.
+        Calendar split at <span className="num text-ink">{split.splitDate}</span> ({(split.splitRatio * 100).toFixed(0)}% in-sample). Each window uses the original equity curve without refitting. Returns use the closing value at the split. Trade counts and win rates use exit dates, including positions carried in from an earlier window.
       </p>
 
       <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -53,9 +53,9 @@ export default function WalkForwardPanel({ split, rolling }: Props) {
         <div className="text-[11px] text-ink-soft">Degradation (OOS minus In-sample)</div>
         <div className="mt-3 grid grid-cols-2 gap-3 text-[12.5px] md:grid-cols-4">
           <Stat label="Sharpe Δ" value={signedNum(split.degradation.sharpe, 2)} positiveIsGood />
-          <Stat label="Annualized Δ" value={signedPct(split.degradation.annualizedReturn)} positiveIsGood />
-          <Stat label="Drawdown Δ" value={signedPct(split.degradation.maxDrawdown)} positiveIsGood />
-          <Stat label="Win-rate Δ" value={signedPct(split.degradation.winRate)} positiveIsGood />
+          <Stat label="Annualized Δ" value={pct(split.degradation.annualizedReturn)} positiveIsGood />
+          <Stat label="Drawdown Δ" value={pct(split.degradation.maxDrawdown)} positiveIsGood />
+          <Stat label="Win-rate Δ" value={pct(split.degradation.winRate)} positiveIsGood />
         </div>
       </div>
 
@@ -74,16 +74,16 @@ function RollingSection({ rolling }: { rolling: RollingWalkForwardReport }) {
         <span className={`chip ${ROLLING_VERDICT_COLOR[rolling.verdict]}`}>{rolling.verdict}</span>
       </div>
       <p className="mt-2 text-[12px] leading-relaxed text-ink-muted">
-        After a {(rolling.burnInRatio * 100).toFixed(0)}% burn-in, the remaining curve is cut into sequential
-        out-of-sample segments; each segment&apos;s in-sample is everything before it. One good split can be luck —
-        consistency across windows is the harder test. Same equity curve, no refitting.
+        After the first {(rolling.burnInRatio * 100).toFixed(0)}% of observations, each out-of-sample segment
+        is compared with all earlier observations. Summary statistics require two usable segments.
+        The benchmark comparison includes only segments with benchmark coverage.
       </p>
 
       <div className="mt-3 grid grid-cols-2 gap-3 text-[12.5px] md:grid-cols-4">
-        <Stat label="OOS positive" value={pctPlain(rolling.oosPositiveShare, 0)} />
+        <Stat label="OOS positive" value={rolling.verdict === "insufficient sample" ? "—" : pctPlain(rolling.oosPositiveShare, 0)} />
         <Stat label="Beat benchmark" value={pctPlain(rolling.oosBeatBenchmarkShare, 0)} />
-        <Stat label="Avg OOS Sharpe" value={num(rolling.avgOosSharpe)} />
-        <Stat label="Sharpe spread (σ)" value={num(rolling.oosSharpeStd)} />
+        <Stat label="Avg OOS Sharpe" value={rolling.verdict === "insufficient sample" ? "—" : num(rolling.avgOosSharpe)} />
+        <Stat label="Sharpe spread (σ)" value={rolling.verdict === "insufficient sample" ? "—" : num(rolling.oosSharpeStd)} />
       </div>
 
       <div className="mt-3 overflow-x-auto">
@@ -173,9 +173,4 @@ function Stat({ label, value, positiveIsGood }: { label: string; value: string; 
 function signedNum(value: number, digits: number): string {
   const sign = value > 0 ? "+" : "";
   return `${sign}${num(value, digits)}`;
-}
-
-function signedPct(value: number): string {
-  const sign = value > 0 ? "+" : "";
-  return `${sign}${pct(value)}`;
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { BOOK_KEY, freshBook, parseBook, type StoredBook } from "@/lib/sim/storedBook";
 import MetricCard from "@/components/cards/MetricCard";
 import { num, pct, pctPlain, signedTone, usd } from "@/lib/utils/format";
 import {
@@ -12,7 +13,6 @@ import {
   summarizeSectorExposure,
   createInitialState,
   DEFAULT_STARTING_CAPITAL,
-  type SimState,
   type SectorExposure,
 } from "@/lib/sim/portfolioSim";
 
@@ -22,59 +22,22 @@ export interface SimQuote {
   sector: string;
   price: number;
   asOf: string | null;
-  isFallback: boolean;
+  source: "Provider" | "Archived" | "Synthetic";
+  stale: boolean;
 }
 
-interface Props {
-  quotes: SimQuote[];
-  asOf: string | null;
-  anyFallback: boolean;
+function sourceLabel(q: SimQuote) {
+  return `${q.source} · ${q.asOf ?? "Date unavailable"}${q.stale ? " · stale" : ""}`;
 }
 
-interface ValuePoint {
-  ts: number;
-  value: number;
-}
-
-interface Persisted {
-  state: SimState;
-  history: ValuePoint[];
-}
-
-const STORAGE_KEY = "factorforge_sim_v1";
 const money2 = (v: number) => `$${num(v, 2)}`;
+type StorageStatus = "ready" | "invalid" | "unsaved" | "conflict";
 
-function loadPersisted(): Persisted | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Persisted;
-    if (!parsed?.state || typeof parsed.state.cash !== "number") return null;
-    return { state: parsed.state, history: Array.isArray(parsed.history) ? parsed.history : [] };
-  } catch {
-    return null;
-  }
-}
-
-function persist(data: Persisted): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    /* storage full / disabled — the desk still works for this session. */
-  }
-}
-
-function freshData(): Persisted {
-  const now = Date.now();
-  const state = createInitialState(DEFAULT_STARTING_CAPITAL, now);
-  return { state, history: [{ ts: now, value: state.startingCapital }] };
-}
-
-export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
+export default function SimTradingDesk({ quotes }: { quotes: SimQuote[] }) {
   const [hydrated, setHydrated] = useState(false);
-  const [data, setData] = useState<Persisted>(() => ({
+  const [storage, setStorage] = useState<StorageStatus>("ready");
+  const lastSaved = useRef<string | null | undefined>(undefined);
+  const [data, setData] = useState<StoredBook>(() => ({
     state: createInitialState(DEFAULT_STARTING_CAPITAL, 0),
     history: [],
   }));
@@ -87,7 +50,16 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
 
   // localStorage is client-only — load after mount to avoid a hydration mismatch.
   useEffect(() => {
-    setData(loadPersisted() ?? freshData());
+    try {
+      const raw = window.localStorage.getItem(BOOK_KEY);
+      lastSaved.current = raw;
+      const saved = raw === null ? freshBook() : parseBook(raw);
+      if (saved) setData(saved);
+      else setStorage("invalid");
+    } catch {
+      setData(freshBook());
+      setStorage("unsaved");
+    }
     setHydrated(true);
   }, []);
 
@@ -105,27 +77,49 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
     [snap, quoteFor],
   );
 
-  function commit(next: SimState, ts: number) {
-    const value = snapshot(next, latestPrices).totalValue;
-    const history = [...data.history, { ts, value }];
-    const updated = { state: next, history };
+  // Compare with what this tab read. A stale ticket must not erase other
+  // fills or undo a reset. Failed writes leave the last saved version intact.
+  function commit(updated: StoredBook) {
+    if (lastSaved.current !== undefined) {
+      try {
+        if (window.localStorage.getItem(BOOK_KEY) !== lastSaved.current) {
+          if (storage === "invalid") setError("The saved book changed in another tab. Reload before resetting.");
+          else setStorage("conflict");
+          return false;
+        }
+        const raw = JSON.stringify(updated);
+        window.localStorage.setItem(BOOK_KEY, raw);
+        lastSaved.current = raw;
+        setStorage("ready");
+      } catch {
+        if (storage === "invalid") {
+          setError("Storage is unavailable. The saved book has been preserved.");
+          return false;
+        }
+        setStorage("unsaved");
+      }
+    }
     setData(updated);
-    persist(updated);
+    return true;
   }
 
   function submitOrder(e: FormEvent) {
     e.preventDefault();
     setError(null);
     const shares = Number(qtyStr);
-    const price = quoteFor.get(symbol)?.price ?? 0;
+    const quote = quoteFor.get(symbol);
+    if (!quote) return;
+    const price = quote.price;
     const now = Date.now();
     const result = side === "buy" ? buy(data.state, symbol, shares, price, now) : sell(data.state, symbol, shares, price, now);
     if (!result.ok) {
       setError(result.reason);
       return;
     }
-    commit(result.state, now);
-    setQtyStr("");
+    const state = result.state;
+    state.trades[0].quoteLabel = sourceLabel(quote);
+    const value = snapshot(state, latestPrices).totalValue;
+    if (commit({ state, history: [...data.history, { ts: now, value }] })) setQtyStr("");
   }
 
   function setMax() {
@@ -146,13 +140,22 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
     setError(null);
   }
 
+  function downloadBook() {
+    const raw = storage === "invalid" ? lastSaved.current : JSON.stringify(data);
+    if (raw == null) return;
+    const url = URL.createObjectURL(new Blob([raw], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "factorforge-sim-book.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function reset() {
     if (typeof window !== "undefined" && !window.confirm("Reset your simulated book to $100,000 cash? This clears all positions and history.")) {
       return;
     }
-    const next = freshData();
-    setData(next);
-    persist(next);
+    if (!commit(freshBook())) return;
     setError(null);
     setQtyStr("");
   }
@@ -163,7 +166,21 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
     );
   }
 
-  const price = quoteFor.get(symbol)?.price ?? 0;
+  if (storage === "invalid") {
+    return (
+      <div className="card space-y-3 p-5 text-[13px]" role="alert">
+        <p>The saved book could not be verified. It is unchanged. Resetting will replace the saved positions and trade log.</p>
+        <button type="button" className="mr-3 text-accent underline" onClick={downloadBook}>Download original record</button>
+        <button type="button" className="rounded-md border border-line px-3 py-2" onClick={reset}>Reset book</button>
+        {error && <p>{error}</p>}
+      </div>
+    );
+  }
+
+  const selectedQuote = quoteFor.get(symbol);
+  const price = selectedQuote?.price ?? 0;
+  const missing = snap.positions.filter((p) => p.markedAtCost);
+  const quotedCount = bookSummary.count - missing.length;
   const qty = Number(qtyStr);
   const estimate = Number.isFinite(qty) && qty > 0 ? qty * price : 0;
   const held = data.state.positions.find((p) => p.symbol === symbol)?.shares ?? 0;
@@ -178,15 +195,30 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
           Simulation only · virtual money · no broker
         </span>
         <span className="text-[11.5px] text-ink-soft">
-          Fills at the latest close{asOf ? ` (${asOf})` : ""}.{anyFallback ? " Some prices are labeled fallback/demo data." : " Real market data."}
+          {quotes.length ? `${quotes.length} quotes · ${quotes.filter((q) => q.source === "Archived").length} archived · ${quotes.filter((q) => q.source === "Synthetic").length} synthetic · ${quotes.filter((q) => q.stale).length} stale` : "No quotes available. Reload to try again."}
         </span>
       </div>
+
+      {(storage === "unsaved" || storage === "conflict") && (
+        <p role="alert" className="rounded-md border border-amber-600/30 p-3 text-[13px] text-amber-800">
+          {storage === "conflict"
+            ? "The saved book changed in another tab. Your action was cancelled. Reload to view the saved book."
+            : "Browser storage is unavailable. Changes are only in this tab and may be lost on reload."}
+          <button type="button" className="ml-2 underline" onClick={downloadBook}>Download this tab’s book</button>
+        </p>
+      )}
+      {missing.length > 0 && (
+        <p role="status" className="rounded-md border border-amber-600/30 p-3 text-[13px] text-amber-800">
+          {missing.map((p) => p.symbol).join(", ")} marked at cost. Account totals and weights are estimates.
+          Positions without quotes are excluded from return rankings.
+        </p>
+      )}
 
       {/* Hero: total value + return */}
       <div className="card relative overflow-hidden p-5 md:p-6">
         <div className="grid gap-6 md:grid-cols-[1.1fr_1fr] md:items-center">
           <div>
-            <div className="text-[10.5px] text-ink-soft">Account value</div>
+            <div className="text-[10.5px] text-ink-soft">Account value{missing.length ? " (estimate)" : ""}</div>
             <div className="num mt-1 text-[40px] font-semibold leading-none tracking-tight text-ink md:text-[52px]">
               {usd(snap.totalValue)}
             </div>
@@ -207,13 +239,13 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
       </div>
 
       {/* Book analytics — derived from the snapshot, only meaningful once you hold something */}
-      {bookSummary.count > 0 && (
+      {quotedCount > 0 && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <MetricCard
-            label="Open winners"
-            value={`${bookSummary.winners} / ${bookSummary.count}`}
+            label="At or above cost"
+            value={`${bookSummary.winners} / ${quotedCount}`}
             tone={bookSummary.winners >= bookSummary.losers ? "positive" : "negative"}
-            hint={`${bookSummary.losers} down`}
+            hint={`${bookSummary.losers} down · quoted positions`}
           />
           <MetricCard
             label="Top concentration"
@@ -295,7 +327,7 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
           bet; this shows the invested book grouped by sector. */}
       {sectorExposure.length > 0 && <SectorExposureCard exposure={sectorExposure} />}
 
-      <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
+      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         {/* Holdings */}
         <div className="card p-5">
           <div className="flex items-center justify-between">
@@ -335,18 +367,21 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
                       </td>
                       <td className="py-2.5 pr-3 text-right num text-ink">{num(p.shares, 0)}</td>
                       <td className="py-2.5 pr-3 text-right num text-ink-muted">{money2(p.avgCost)}</td>
-                      <td className="py-2.5 pr-3 text-right num text-ink">{money2(p.lastPrice)}</td>
+                      <td className="py-2.5 pr-3 text-right num text-ink">
+                        {p.markedAtCost ? "No quote" : money2(p.lastPrice)}
+                        <div className="text-[11px] text-ink-soft">{p.markedAtCost ? "At cost" : sourceLabel(quoteFor.get(p.symbol)!)}</div>
+                      </td>
                       <td className="py-2.5 pr-3 text-right num text-ink">{usd(p.marketValue)}</td>
                       <td className={`py-2.5 pr-3 text-right num ${p.unrealizedPnl >= 0 ? "text-brand-green" : "text-rose-700"}`}>
-                        {usd(p.unrealizedPnl)}
-                        <span className="ml-1 text-[11px] opacity-80">({pct(p.unrealizedPct)})</span>
+                        {p.markedAtCost ? "—" : <>{usd(p.unrealizedPnl)} <span className="ml-1 text-[11px] opacity-80">({pct(p.unrealizedPct)})</span></>}
                       </td>
                       <td className="py-2.5 pr-3 text-right num text-ink-muted">{(p.weight * 100).toFixed(1)}%</td>
                       <td className="py-2.5 text-right">
                         <button
                           type="button"
+                          disabled={p.markedAtCost}
                           onClick={() => sellPosition(p.symbol, p.shares)}
-                          className="rounded-lg border border-rose-600/30 bg-rose-400/10 px-2.5 py-1 text-[11px] font-medium text-rose-800 transition-colors hover:bg-rose-400/20"
+                          className="rounded-lg border disabled:cursor-not-allowed disabled:opacity-50 border-rose-600/30 bg-rose-400/10 px-2.5 py-1 text-[11px] font-medium text-rose-800 transition-colors hover:bg-rose-400/20"
                         >
                           Sell
                         </button>
@@ -384,10 +419,12 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
             <label className="block">
               <span className="text-[11px] text-ink-soft">Symbol</span>
               <select
+                disabled={!quotes.length}
                 value={symbol}
                 onChange={(e) => { setSymbol(e.target.value); setError(null); }}
                 className="mt-1 h-10 w-full rounded-md border border-line bg-ink/[0.04] px-3 text-[13px] text-ink focus:border-accent/45 focus:outline-none"
               >
+                {!selectedQuote && <option value={symbol}>No quote available</option>}
                 {quotes.map((q) => (
                   <option key={q.symbol} value={q.symbol}>
                     {q.symbol} — {q.name} ({money2(q.price)})
@@ -401,16 +438,18 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
               <div className="mt-1 flex items-center gap-2">
                 <input
                   type="number"
+                  disabled={!selectedQuote}
                   min={1}
                   step={1}
                   inputMode="numeric"
                   value={qtyStr}
                   onChange={(e) => { setQtyStr(e.target.value); setError(null); }}
                   placeholder="0"
-                  className="h-10 w-full rounded-md border border-line bg-ink/[0.04] px-3 text-[13px] text-ink focus:border-accent/45 focus:outline-none"
+                  className="h-10 w-full min-w-0 rounded-md border border-line bg-ink/[0.04] px-3 text-[13px] text-ink focus:border-accent/45 focus:outline-none"
                 />
                 <button
                   type="button"
+                  disabled={!selectedQuote}
                   onClick={setMax}
                   className="h-10 shrink-0 rounded-md border border-line bg-ink/[0.04] px-3 text-[12px] text-ink-muted transition-colors hover:text-ink"
                 >
@@ -422,15 +461,16 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
             <div className="rounded-md border border-line bg-ink/[0.02] px-3 py-2.5 text-[12px] text-ink-muted">
               <div className="flex items-center justify-between">
                 <span>Price</span>
-                <span className="num text-ink">{money2(price)}</span>
+                <span className="num text-ink">{selectedQuote ? money2(price) : "—"}</span>
               </div>
+              {selectedQuote && <p className="mt-1 text-[11.5px] text-ink-soft">{sourceLabel(selectedQuote)}</p>}
               <div className="mt-1 flex items-center justify-between">
                 <span>{side === "buy" ? "Estimated cost" : "Estimated proceeds"}</span>
-                <span className="num text-ink">{usd(estimate)}</span>
+                <span className="num text-ink">{selectedQuote ? money2(estimate) : "—"}</span>
               </div>
               <div className="mt-1 flex items-center justify-between">
                 <span>{side === "buy" ? "Buying power" : "Shares held"}</span>
-                <span className="num text-ink">{side === "buy" ? usd(snap.cash) : `${num(held, 0)}`}</span>
+                <span className="num text-ink">{side === "buy" ? money2(snap.cash) : `${num(held, 0)}`}</span>
               </div>
             </div>
 
@@ -442,9 +482,10 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
 
             <button
               type="submit"
-              className={`h-11 w-full rounded-md border text-[14px] font-semibold transition-colors ${side === "buy" ? "border-emerald-600/40 bg-emerald-300/15 text-emerald-800 hover:bg-emerald-300/25" : "border-rose-600/40 bg-rose-400/15 text-rose-800 hover:bg-rose-400/25"}`}
+              disabled={!selectedQuote || storage === "conflict"}
+              className={`h-11 w-full rounded-md border disabled:cursor-not-allowed disabled:opacity-50 text-[14px] font-semibold transition-colors ${side === "buy" ? "border-emerald-600/40 bg-emerald-300/15 text-emerald-800 hover:bg-emerald-300/25" : "border-rose-600/40 bg-rose-400/15 text-rose-800 hover:bg-rose-400/25"}`}
             >
-              {side === "buy" ? "Buy" : "Sell"} {symbol}
+              {selectedQuote ? `${side === "buy" ? "Buy" : "Sell"} ${symbol}` : "No quote available"}
             </button>
           </form>
         </div>
@@ -462,6 +503,7 @@ export default function SimTradingDesk({ quotes, asOf, anyFallback }: Props) {
                 </span>
                 <span className="num font-medium text-ink">{num(t.shares, 0)} {t.symbol}</span>
                 <span className="num text-ink-muted">@ {money2(t.price)}</span>
+                {t.quoteLabel && <span className="text-[11px] text-ink-soft">{t.quoteLabel}</span>}
                 {t.side === "sell" && (
                   <span className={`num ${t.realized >= 0 ? "text-brand-green" : "text-rose-700"}`}>
                     realized {usd(t.realized)}
@@ -531,8 +573,8 @@ function Sparkline({ points, up }: { points: number[]; up: boolean }) {
   }
   const w = 600;
   const h = 120;
-  const min = Math.min(...points);
-  const max = Math.max(...points);
+  const min = points.reduce((a, b) => Math.min(a, b));
+  const max = points.reduce((a, b) => Math.max(a, b));
   const range = max - min || 1;
   const coords = points.map((v, i) => {
     const x = (i / (points.length - 1)) * w;

@@ -1,7 +1,10 @@
 import type { BacktestResult, EquityPoint } from "@/types/backtest";
 import type { FactorSnapshot, HistoricalPriceResult } from "@/types/market";
 import type { RadarCandidate } from "@/types/strategy";
+import { benchmarkReturnBetween } from "./benchmarkAlignment";
 import { dailyReturns } from "./indicators";
+import { priceFreshness } from "@/lib/data/freshness";
+import { SNAPSHOT_PROVIDER } from "@/lib/data/marketData";
 
 /**
  * Market-stress / selloff regime engine.
@@ -56,7 +59,11 @@ export interface MarketStressReport {
   dataQuality: DataQuality;
   /** ISO timestamp the report was generated. */
   updatedAt: string;
-  /** Freshest underlying bar date across the universe, if known. */
+  archivedCount: number;
+  staleCount: number;
+  /** Earliest last observation when series end on different dates. */
+  oldestBarDate: string | null;
+  /** Latest observed close. Synthetic prices cannot advance this date. */
   asOf: string | null;
   headline: string;
   interpretation: string;
@@ -87,7 +94,7 @@ export interface StrategyStressDiagnostics {
   /** 0–100, higher = more volatility-sensitive. */
   volatilitySensitivity: number;
   /** Trailing 20-session strategy return minus benchmark over the same window. */
-  recentReturnVsBenchmark: number;
+  recentReturnVsBenchmark: number | null;
   riskFlagCount: number;
   paperSuitable: boolean;
   // Drawdown-focused views.
@@ -95,7 +102,7 @@ export interface StrategyStressDiagnostics {
   currentDrawdown: number;
   downsideVolatility: number;
   worstFiveDay: number;
-  benchmarkRelativeDrawdown: number;
+  benchmarkRelativeDrawdown: number | null;
   recoveryDays: number | null;
   daysUnderwater: number;
   stopLossTriggers: number;
@@ -129,10 +136,10 @@ export interface PaperStressObservation {
   riskState: StressTone;
   riskStateLabel: string;
   activeCount: number;
-  todaySimulatedPnl: number;
-  todaySimulatedReturn: number;
+  todaySimulatedPnl: number | null;
+  todaySimulatedReturn: number | null;
   currentDrawdown: number;
-  benchmarkRelative: number;
+  benchmarkRelative: number | null;
   resilientCount: number;
   underStressCount: number;
   notes: string[];
@@ -175,12 +182,25 @@ function symbolPulse(result: HistoricalPriceResult): SymbolPulse | null {
 function classifyDataQuality(realCount: number, total: number): DataQuality {
   if (total === 0) return "fallback";
   if (realCount === total) return "real";
-  return realCount >= total / 2 ? "mixed" : "fallback";
+  return realCount > 0 ? "mixed" : "fallback";
 }
 
-/**
- * Build the market-wide stress / regime read from the live price + factor data.
- */
+/** A fetch timestamp or synthetic bar cannot establish the date of an observation. */
+export function priceCoverage(row: HistoricalPriceResult, now = new Date()) {
+  if (row.isFallback) return { label: "Synthetic demo", lastDate: null, stale: false, archived: false };
+  const date = row.prices.at(-1)?.date;
+  const timestamp = date ? Date.parse(date) : NaN;
+  const lastDate = date && Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === date
+    && date <= now.toISOString().slice(0, 10) ? date : null;
+  const archived = row.provider === SNAPSHOT_PROVIDER;
+  return {
+    label: archived ? "Archived snapshot" : "Provider response",
+    lastDate, archived,
+    stale: row.quality.stale === true || priceFreshness(lastDate, now).stale,
+  };
+}
+
+/** Build the market-wide stress report from the available bars and factors. */
 export function buildMarketStressReport(
   pricesBySymbol: Record<string, HistoricalPriceResult>,
   factors: FactorSnapshot[],
@@ -235,9 +255,9 @@ export function buildMarketStressReport(
   const tone: StressTone = regime === "risk-off" ? "stress" : regime === "neutral" ? "caution" : "stable";
   const regimeLabel =
     stressScore >= 76 ? "Market Stress Detected" :
-    regime === "risk-off" ? "Risk-Off Regime Active" :
+    regime === "risk-off" ? "Risk-Off Regime" :
     regime === "neutral" ? "Mixed / Transitional Regime" :
-    "Risk-On Regime Active";
+    "Risk-On Regime";
 
   const volatilityState: MarketStressReport["volatilityState"] =
     volExpansion >= 1.15 || avgVolatility20d > 0.45 ? "expanding" :
@@ -254,7 +274,13 @@ export function buildMarketStressReport(
   const realCount = priceResults.filter((r) => !r.isFallback).length;
   const fallbackCount = priceResults.length - realCount;
   const dataQuality = classifyDataQuality(realCount, priceResults.length);
-  const asOf = factors.map((f) => f.date).filter(Boolean).sort().at(-1) ?? null;
+  const now = new Date();
+  const coverage = priceResults.map((row) => priceCoverage(row, now));
+  const dates = coverage.map((row) => row.lastDate).filter((date): date is string => date !== null).sort();
+  const asOf = dates.at(-1) ?? null;
+  const oldestBarDate = dates[0] ?? null;
+  const archivedCount = coverage.filter((row) => row.archived).length;
+  const staleCount = coverage.filter((row) => row.stale).length;
 
   const headline = buildHeadline(regime, {
     breadthPct, aboveTrend, symbolCount, volatilityState, avgVolatility20d, declinerShare, avgOneDay,
@@ -269,7 +295,7 @@ export function buildMarketStressReport(
     breadthPct, aboveTrend, symbolCount,
     avgVolatility20d, volExpansion, avgMomentum20d, avgOneDay, avgFiveDay,
     advancers, decliners, declinerShare, avgVolumeSurge, worstName,
-    realCount, fallbackCount, dataQuality, updatedAt: new Date().toISOString(), asOf,
+    realCount, fallbackCount, archivedCount, staleCount, dataQuality, updatedAt: now.toISOString(), asOf, oldestBarDate,
     headline, interpretation, isPreview: false,
   };
 }
@@ -322,7 +348,7 @@ function buildHeadline(
   m: { breadthPct: number; aboveTrend: number; symbolCount: number; volatilityState: string; avgVolatility20d: number; declinerShare: number; avgOneDay: number },
 ): string {
   const breadth = `${m.aboveTrend}/${m.symbolCount} names hold their 200-day trend`;
-  const decl = `${Math.round(m.declinerShare * 100)}% of the universe is lower on the session`;
+  const decl = `${Math.round(m.declinerShare * 100)}% of the universe fell on its latest bar`;
   if (regime === "risk-off") {
     return `Volatility expansion detected: ${breadth} and ${decl}. Strategy performance should be interpreted under stressed market conditions.`;
   }
@@ -408,7 +434,7 @@ export function buildStressInsightCards(report: MarketStressReport): StressInsig
       title: `Breadth: ${titleCase(report.breadthState)} participation`,
       state: `${report.aboveTrend}/${report.symbolCount} above SMA200`,
       tone: report.breadthState === "weakening" ? "stress" : report.breadthState === "mixed" ? "caution" : "positive",
-      explanation: `${Math.round(report.breadthPct * 100)}% of the watchlist holds its 200-day trend and ${Math.round(report.declinerShare * 100)}% is lower today. ${report.breadthState === "weakening" ? "Narrow participation makes index-level strength fragile." : "Participation is reasonably broad."}`,
+      explanation: `${Math.round(report.breadthPct * 100)}% of the watchlist holds its 200-day trend and ${Math.round(report.declinerShare * 100)}% fell on its latest bar. ${report.breadthState === "weakening" ? "Narrow participation makes index-level strength fragile." : "Participation is reasonably broad."}`,
       confidence: clamp(baseConfidence + 2, 50, 95),
       dataQuality: dq,
       researchAction: "Confirm whether candidate strategies depend on the few remaining leaders.",
@@ -438,15 +464,15 @@ function worstRollingReturn(values: number[], window: number): number {
 }
 
 /** Current drawdown of the strategy-relative-to-benchmark (excess) curve. */
-function benchmarkRelativeDrawdown(curve: EquityPoint[]): number {
-  const ratio = curve
-    .filter((p) => p.benchmarkEquity > 0)
-    .map((p) => p.equity / p.benchmarkEquity);
-  if (ratio.length === 0) return 0;
-  let peak = ratio[0];
-  for (const value of ratio) peak = Math.max(peak, value);
-  const last = ratio[ratio.length - 1];
-  return peak > 0 ? last / peak - 1 : 0;
+function benchmarkRelativeDrawdown(curve: EquityPoint[]): number | null {
+  let peak = 0;
+  let ratio = 0;
+  for (const point of curve) {
+    if (point.benchmarkEquity === null || point.benchmarkEquity <= 0) return null;
+    ratio = point.equity / point.benchmarkEquity;
+    peak = Math.max(peak, ratio);
+  }
+  return peak > 0 ? ratio / peak - 1 : null;
 }
 
 /** Sessions since the equity curve last printed a fresh high (0 = at highs). */
@@ -485,9 +511,9 @@ export function buildStrategyStressDiagnostics(
   const lookback = Math.min(20, curve.length - 1);
   const recentStrat = lookback > 0 && curve[curve.length - 1 - lookback].equity > 0
     ? curve[curve.length - 1].equity / curve[curve.length - 1 - lookback].equity - 1 : 0;
-  const recentBench = lookback > 0 && curve[curve.length - 1 - lookback].benchmarkEquity > 0
-    ? curve[curve.length - 1].benchmarkEquity / curve[curve.length - 1 - lookback].benchmarkEquity - 1 : 0;
-  const recentReturnVsBenchmark = recentStrat - recentBench;
+  const recentBench = lookback > 0
+    ? benchmarkReturnBetween(curve[curve.length - 1 - lookback].benchmarkEquity, curve[curve.length - 1].benchmarkEquity) : null;
+  const recentReturnVsBenchmark = recentBench === null ? null : recentStrat - recentBench;
 
   const drawdownSensitivity = Math.round(clamp((-metrics.maxDrawdown / 0.4) * 100));
   const volatilitySensitivity = Math.round(clamp(((metrics.volatility - 0.1) / 0.4) * 70 + (downsideVol / 0.4) * 40));
@@ -499,13 +525,13 @@ export function buildStrategyStressDiagnostics(
   const underStress =
     metrics.maxDrawdown < -0.3 ||
     currentDrawdown < (riskOff ? -0.12 : -0.18) ||
-    (riskOff && benchRelDd < -0.1 && downsideVol > 0.3);
+    (riskOff && benchRelDd !== null && benchRelDd < -0.1 && downsideVol > 0.3);
   const watch =
     !underStress && (
       currentDrawdown < (riskOff ? -0.05 : -0.08) ||
       drawdownSensitivity > 55 ||
       riskFlagCount > 0 ||
-      (riskOff && recentReturnVsBenchmark < 0)
+      (riskOff && recentReturnVsBenchmark !== null && recentReturnVsBenchmark < 0)
     );
   const status: StrategyStressDiagnostics["status"] = underStress ? "under stress" : watch ? "watch" : "stable";
   const tone: StressTone = underStress ? "stress" : watch ? "caution" : "stable";
@@ -526,7 +552,7 @@ export function buildStrategyStressDiagnostics(
   // benchmark-relative resilience + smooth equity are rewarded.
   const intensity = clamp(report.stressScore, 0, 100) / 100;
   const penalty = (drawdownSensitivity * 0.3 + volatilitySensitivity * 0.2 + (fallbackActive ? 18 : 0)) * intensity;
-  const reward = (clamp(recentReturnVsBenchmark * 300, 0, 18) + (downsideVol < 0.2 ? 8 : 0) + (benchRelDd > -0.03 ? 6 : 0)) * intensity;
+  const reward = ((recentReturnVsBenchmark === null ? 0 : clamp(recentReturnVsBenchmark * 300, 0, 18)) + (downsideVol < 0.2 ? 8 : 0) + (benchRelDd !== null && benchRelDd > -0.03 ? 6 : 0)) * intensity;
   const stressAdjustedScore = Math.round(clamp(baseScore - penalty + reward, 0, 100));
 
   return {
@@ -651,7 +677,7 @@ export function buildSelloffMemo(
     title: "AI Research Memo: Market Selloff Review",
     source: "deterministic",
     marketContext: `${report.headline} Composite stress score is ${report.stressScore}/100 (${report.regime}). ${report.interpretation}`,
-    factorBehavior: `Breadth is ${report.breadthState} (${report.aboveTrend}/${report.symbolCount} above SMA200), momentum is ${report.momentumState} at ${(report.avgMomentum20d * 100).toFixed(1)}% avg 20-day, and volatility is ${report.volatilityState} (${(report.avgVolatility20d * 100).toFixed(0)}% annualized). ${report.regime === "risk-off" ? "Today's selloff increases the importance of drawdown control and benchmark-relative resilience." : "Factor signals are not flashing broad stress, but drawdown discipline still governs observation admission."}`,
+    factorBehavior: `Breadth is ${report.breadthState} (${report.aboveTrend}/${report.symbolCount} above SMA200), momentum is ${report.momentumState} at ${(report.avgMomentum20d * 100).toFixed(1)}% avg 20-day, and volatility is ${report.volatilityState} (${(report.avgVolatility20d * 100).toFixed(0)}% annualized). ${report.regime === "risk-off" ? "The selloff in this sample increases the importance of drawdown control and benchmark-relative resilience." : "Factor signals are not flashing broad stress, but drawdown discipline still governs observation admission."}`,
     strategyRisk: `${resilient} of ${diag.length} screened strategies read as resilient and ${underStress} as under stress. Strategies with positive historical returns but high downside sensitivity should be moved from "candidate" to "watch" until volatility normalizes.`,
     radarImpact: `Stress-adjusted scoring repriced ${reranked} of ${diag.length} strategies versus their base score, penalizing high drawdown and downside volatility while rewarding benchmark-relative resilience and smoother equity. ${candidateCount} strategies still clear the radar-candidate gate.`,
     paperObservation: context.activeObservations > 0
@@ -681,20 +707,21 @@ export function buildPaperStressObservation(
   const resilientCount = diags.filter((d) => d.status === "stable").length;
   const underStressCount = diags.filter((d) => d.status === "under stress").length;
 
-  // "Today" simulated move: average of each observation's latest daily equity move.
-  const todayMoves = observations.map((o) => {
-    const curve = o.result.equityCurve;
-    const last = curve[curve.length - 1]?.equity;
-    const prev = curve[curve.length - 2]?.equity;
-    return prev && prev > 0 && last ? last / prev - 1 : 0;
+  // Backtest equity deltas are dollar amounts. Average returns separately so
+  // differing starting balances do not weight the return or distort the P&L.
+  const moves = observations.flatMap(({ result }) => {
+    const last = result.equityCurve.at(-1)?.equity;
+    const prev = result.equityCurve.at(-2)?.equity;
+    if (prev === undefined || prev <= 0 || last === undefined || !Number.isFinite(prev) || !Number.isFinite(last)) return [];
+    return [{ pnl: last - prev, change: last / prev - 1 }];
   });
-  const todaySimulatedReturn = todayMoves.length > 0
-    ? todayMoves.reduce((sum, r) => sum + r, 0) / todayMoves.length : 0;
-  const todaySimulatedPnl = observations.reduce((sum, o, i) => sum + todayMoves[i] * (o.result.equityCurve.at(-1)?.equity ?? 0), 0);
+  const todaySimulatedReturn = moves.length ? moves.reduce((sum, move) => sum + move.change, 0) / moves.length : null;
+  const todaySimulatedPnl = moves.length ? moves.reduce((sum, move) => sum + move.pnl, 0) : null;
 
   const currentDrawdown = diags.length > 0 ? Math.min(...diags.map((d) => d.currentDrawdown)) : 0;
-  const benchmarkRelative = diags.length > 0
-    ? diags.reduce((sum, d) => sum + d.benchmarkRelativeDrawdown, 0) / diags.length : 0;
+  const relativeDrawdowns = diags.map((d) => d.benchmarkRelativeDrawdown).filter((value) => value !== null);
+  const benchmarkRelative = relativeDrawdowns.length
+    ? relativeDrawdowns.reduce((sum, value) => sum + value, 0) / relativeDrawdowns.length : null;
 
   const riskState: StressTone = underStressCount > 0 ? "stress" : report.regime === "risk-off" ? "caution" : "stable";
   const riskStateLabel = underStressCount > 0
@@ -711,7 +738,7 @@ export function buildPaperStressObservation(
   }
 
   const timeline: PaperStressObservation["timeline"] = [
-    { label: "Selloff detected", detail: `Stress score ${report.stressScore}/100 · ${report.regimeLabel}`, state: "done" },
+    { label: "Regime assessed", detail: `Stress score ${report.stressScore}/100 · ${report.regimeLabel}`, state: "done" },
     { label: "Radar candidates repriced", detail: "Stress-adjusted score applied to the shortlist", state: "done" },
     { label: "High-risk strategies flagged", detail: `${underStressCount} flagged under stress, ${resilientCount} resilient`, state: "done" },
     { label: "Paper observation continues", detail: `${active.length} live · simulation only, no orders routed`, state: "active" },

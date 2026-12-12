@@ -11,7 +11,7 @@ interface Props {
 /**
  * Post-market Daily Review panel. Renders the deterministic
  * end-of-session blotter (book P&L tally, weakest leg, same-batch concentration,
- * today's simulated tape) with the AI/template narrative on top. Every number
+ * the simulated review session) with the AI/template narrative on top. Every number
  * comes from {@link buildDailyReview}; the note only adds prose.
  */
 export default function DailyReviewPanel({ review, note }: Props) {
@@ -24,13 +24,12 @@ export default function DailyReviewPanel({ review, note }: Props) {
           <div className="text-[11px] text-ink-soft">Daily Review</div>
           <h2 className="mt-1 text-[20px] font-semibold text-ink">Post-market auto-review</h2>
           <p className="mt-2 max-w-3xl text-[13px] leading-relaxed text-ink-muted">
-            An automatic end-of-session read of the simulated book: P&amp;L breadth, the weakest leg, how many
-            observations came from the same scan, and today&rsquo;s tape. No broker, no real orders — every count is a
-            paper observation.
+            This review compares simulated gains and losses, flags the weakest position and groups observations
+            from the same scan. Entry and exit counts refer to the review date.
           </p>
         </div>
         <div className="text-right text-[12px] text-ink-muted">
-          As of<br />
+          Review date<br />
           <span className="num text-ink">{review.asOf}</span>
           {note && (
             <div className="mt-1 text-[10.5px] text-ink-soft">
@@ -68,8 +67,8 @@ export default function DailyReviewPanel({ review, note }: Props) {
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <MetricCard label="Entries today" value={String(review.tape.entries)} />
-        <MetricCard label="Exits today" value={String(review.tape.exits)} />
+        <MetricCard label="Session entries" value={String(review.tape.entries)} />
+        <MetricCard label="Session exits" value={String(review.tape.exits)} />
         <MetricCard label="Skipped signals" value={String(review.tape.skipped)} />
         <MetricCard label="Gate rejections" value={String(review.tape.rejected)} tone={review.tape.rejected > 0 ? "negative" : "default"} />
       </div>

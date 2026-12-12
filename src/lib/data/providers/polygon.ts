@@ -1,4 +1,5 @@
 import type { HistoricalPriceResult, MarketPrice, PriceRange } from "@/types/market";
+import { normalizeDailyBars, utcSession } from "./dailyBars";
 import { createLogger } from "@/lib/observability/logger";
 
 const log = createLogger("polygon");
@@ -39,6 +40,7 @@ function rangeDates(range: PriceRange): { from: string; to: string } {
 export async function fetchPolygonHistoricalPrices(
   symbol: string,
   range: PriceRange,
+  signal?: AbortSignal,
 ): Promise<HistoricalPriceResult> {
   const apiKey = process.env.POLYGON_API_KEY;
   if (!apiKey) throw new Error("POLYGON_API_KEY not configured");
@@ -49,6 +51,7 @@ export async function fetchPolygonHistoricalPrices(
   const response = await fetch(url, {
     headers: { "user-agent": "factorforge/0.1" },
     next: { revalidate: 60 * 60 },
+    signal,
   });
   if (!response.ok) {
     throw new Error(`Polygon HTTP ${response.status}`);
@@ -58,11 +61,12 @@ export async function fetchPolygonHistoricalPrices(
     throw new Error(payload.error ?? payload.message ?? "Polygon empty result");
   }
 
-  const prices: MarketPrice[] = payload.results
+  const rows = payload.results
     .map<MarketPrice | null>((row) => {
-      if (![row.o, row.h, row.l, row.c, row.v].every(Number.isFinite)) return null;
+      const date = utcSession(row?.t);
+      if (!date || ![row.o, row.h, row.l, row.c, row.v].every(Number.isFinite)) return null;
       return {
-        date: new Date(row.t).toISOString().slice(0, 10),
+        date,
         open: Number(row.o.toFixed(4)),
         high: Number(row.h.toFixed(4)),
         low: Number(row.l.toFixed(4)),
@@ -72,8 +76,8 @@ export async function fetchPolygonHistoricalPrices(
         adjustmentRatio: 1,
         volume: row.v,
       };
-    })
-    .filter((row): row is MarketPrice => row !== null);
+    });
+  const prices = normalizeDailyBars(rows);
 
   if (prices.length < 40) {
     throw new Error(`Polygon returned only ${prices.length} bars`);

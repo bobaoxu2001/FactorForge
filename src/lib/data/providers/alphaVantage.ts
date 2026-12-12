@@ -1,4 +1,5 @@
 import type { HistoricalPriceResult, MarketPrice, PriceRange } from "@/types/market";
+import { normalizeDailyBars } from "./dailyBars";
 import { createLogger } from "@/lib/observability/logger";
 
 const log = createLogger("alphaVantage");
@@ -31,6 +32,7 @@ interface AlphaVantageDailyResponse {
 export async function fetchAlphaVantageHistoricalPrices(
   symbol: string,
   range: PriceRange,
+  signal?: AbortSignal,
 ): Promise<HistoricalPriceResult> {
   const apiKey = process.env.ALPHA_VANTAGE_API_KEY;
   if (!apiKey) throw new Error("ALPHA_VANTAGE_API_KEY not configured");
@@ -41,6 +43,7 @@ export async function fetchAlphaVantageHistoricalPrices(
   const response = await fetch(url, {
     headers: { "user-agent": "factorforge/0.1" },
     next: { revalidate: 60 * 60 },
+    signal,
   });
   if (!response.ok) throw new Error(`Alpha Vantage HTTP ${response.status}`);
 
@@ -57,9 +60,10 @@ export async function fetchAlphaVantageHistoricalPrices(
   cutoff.setUTCFullYear(cutoff.getUTCFullYear() - (range === "3y" ? 3 : 1));
   const cutoffStr = cutoff.toISOString().slice(0, 10);
 
-  const prices: MarketPrice[] = Object.entries(series)
+  const rows = Object.entries(series)
     .filter(([date]) => date >= cutoffStr)
     .map<MarketPrice | null>(([date, row]) => {
+      if (!row || !String(row["5. volume"] ?? "").trim()) return null;
       const open = Number(row["1. open"]);
       const high = Number(row["2. high"]);
       const low = Number(row["3. low"]);
@@ -77,9 +81,8 @@ export async function fetchAlphaVantageHistoricalPrices(
         adjustmentRatio: 1,
         volume,
       };
-    })
-    .filter((row): row is MarketPrice => row !== null)
-    .sort((a: MarketPrice, b: MarketPrice) => (a.date < b.date ? -1 : 1));
+    });
+  const prices = normalizeDailyBars(rows);
 
   if (prices.length < 40) throw new Error(`Alpha Vantage returned only ${prices.length} bars`);
 

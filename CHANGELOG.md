@@ -6,6 +6,47 @@ This project follows a human-maintained changelog. There is no automated release
 
 ## Unreleased
 
+### December 12 market edition
+
+- The homepage, event radar and search now open NVIDIA’s leadership and controls timeline and Anthropic’s IPO analysis. Readers can explore investment exposure separately from compute spending.
+- Market updates include a dated comparison of 40 securities through December 11 and a calendar separating announcements from scheduled events. The underlying backtest and event histories retain their own cutoffs.
+- Snapshot builders check for stale and incomplete sessions. Forecast replay checks both endpoints with bounded rounding tolerance and exact directional and cutoff checks.
+- CI checks the packaged site in desktop and mobile Chrome.
+
+### 2026-12-12 maintenance
+
+- Search by ticker to compare all five strategies on the same series. The selected ticker carries into each detail page. Reference search opens public evidence records and points out unavailable citations.
+- Walk-forward results use information available at each cutoff. Portfolio and strategy metrics share annualization and sample volatility rules. Provider checks reject malformed prices and inconsistent adjustments.
+- Event windows require sufficient evidence, prices and benchmark history. Forecast pages distinguish instruments, horizons and model editions.
+- Quant pages show observed dates, archive coverage and synthetic series. The paper desk distinguishes temporary estimates from saved marks. Missing or ineligible quotes cannot overwrite newer marks. Public results include only saved observations in the current selection.
+- The simulator validates saved books and checks for conflicting edits. Workspace drafts survive storage errors and record deletion requires confirmation. Copilot screens submitted inputs and resets permission for changed text.
+- Mobile navigation restores focus. Hash navigation handles invalid fragments and abandons obsolete scroll requests.
+- Tests use isolated SQLite. Production session settings reject the public development key and blank or undersized secrets. Refresh automation verifies the staged tree and ledger history. CI exercises packaged public routes offline.
+
+- Production builds use bundled Public Sans and Newsreader. Canonical and Open Graph URLs follow each page's route.
+- Browser workspaces replay pending edits over the latest readable records after a storage failure. Unreadable backups and newer workspace formats stay intact. Each interview has its own quotation consent and text acknowledgement.
+
+### Research and release upgrades
+
+- Global search opens individual event references at their source on the case page. One-page research samples include a copyable citation with the edition, analysis date, author, and canonical link. Share previews use each page's title and description.
+- The three-year market view retains individual provider responses when another ticker times out. A refresh starts with the next ticker in the queue, giving slower batches a chance to reach the end of the watchlist. The data page identifies archived and synthetic prices and dates its latest observation from actual bars.
+- Backtests compare assets and benchmarks on shared dates. Outside benchmark coverage, the chart leaves a gap and the full-window excess return stays unavailable. Per-trade slippage includes entry and exit. Forecast coverage lists observations with insufficient volatility history separately and retains them in the overall total.
+- Scenario probabilities retain fractional percentages after reload. Scenario edits preserve unrelated changes made in another tab.
+- The production build packages browser assets and the research PDF. The release check verifies static pages, share metadata, downloads, and the exclusion of local SQLite files before the server starts.
+
+### Research discovery and refresh integrity
+
+- Search now derives covered-company pages and one-page briefs from the research registry. Covered tickers open company research first; quant strategy results remain available. Event cases open on their briefs, with separate evidence and business-impact results.
+- Multi-word queries require every word to match; ticker dollar signs and hyphenated phrases are normalized. Search works on mobile and supports arrow navigation, Enter, trapped Tab focus, Escape, backdrop dismissal and focus restoration. The dialog is portalled outside the sticky header.
+- The sitemap includes project writing samples. The scheduled refresh stages both forecast and thesis ledgers alongside market/event fixtures, preserves pending ledger history and uses a captured remote SHA for its push lease. Fixed research editions require a deliberate source/cutoff/PDF update and are excluded from the weekly refresh.
+
+### Research workspace and evidence integrity
+
+- Workspace imports merge missing records and memo sections while retaining existing browser entries on conflicts. Unsupported exports and malformed nested records are rejected or sanitized. Synchronous reducer validation keeps invalid forms intact; mounted panels share in-memory edits when storage fails, with a visible backup notice.
+- Quality checks assess the configured company universe and focus names. Missing company data, incomplete probability distributions and unrelated scenario sets cannot produce a passing result. Zero-valued financial observations remain valid.
+- Evidence details follow active filters. Direct Cass extracts retain their original provenance and actual coverage dates instead of being labelled as FRED data.
+- Blank site origins use the production default. Shared auth rate limiting selects complete credentials from one provider; partial Upstash and KV settings are never mixed.
+
 ### Homepage and entry points
 
 #### Changed

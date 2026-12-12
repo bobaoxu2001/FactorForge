@@ -231,4 +231,30 @@ describe("buildPublicTrackRecord", () => {
     expect(record.disclosureItems.join(" ")).toMatch(/not a brokerage statement/i);
     expect(record.disclosureItems.join(" ")).toMatch(/No live orders/i);
   });
+
+  it("excludes session and backtest estimates from every ledger statistic and ranking", () => {
+    const record = buildPublicTrackRecord({
+      observations: [
+        observation({ id: "backtest", ledger: null, simulatedReturn: 0.95 }),
+        observation({ id: "session", ledger: { ...observation().ledger!, source: "ephemeral", currentDate: "2026-06-15" } }),
+        observation(),
+      ],
+      account, dailyReview, generatedAt: "2026-06-15T12:00:00Z",
+    });
+    expect(record).toMatchObject({
+      promotedCount: 3, ledgerTrackedCount: 1, totalAllocatedCapital: 20000, totalMarketValue: 22400,
+      unrealizedPnl: 2400, ledgerReturnPct: 0.12, winners: 1, losers: 0, latestMarkDate: "2026-06-04",
+      exposurePct: 0.2, totalBacktestTrades: 8,
+    });
+    expect(record.rows.map((row) => row.id)).toEqual(["quality-breakout-AAPL"]);
+    expect(record.shareLine).toContain("1/3 ledger-backed");
+  });
+
+  it("reports unavailable rather than a flat performance when no persistent result exists", () => {
+    const record = buildPublicTrackRecord({ observations: [observation({ ledger: null })], account, dailyReview, generatedAt: "2026-06-15T12:00:00Z" });
+    expect(record.rows).toHaveLength(0);
+    expect(record.shareLine).toMatch(/unavailable/i);
+    expect(record.shareLine).not.toContain("0.0%");
+    expect(record.latestMarkDate).toBeNull();
+  });
 });

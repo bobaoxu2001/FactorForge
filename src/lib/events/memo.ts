@@ -1,6 +1,7 @@
 import "server-only";
 import type { ResearchCase } from "@/data/events/types";
 import { benchmarkSensitivity, caseAsOf, eventView, impacts, scoredForecasts, thesisViews, windowView } from "./view";
+import { canTestWindow } from "./market";
 import type { VerificationState } from "./types";
 
 /**
@@ -90,7 +91,7 @@ export function buildEventMemo(c: ResearchCase): MemoSection[] {
   for (const w of c.windows) {
     const v = windowView(c, w.id);
     if (!v) continue;
-    const tested = v.studies.filter((s) => s.benchmark && s.windows[0]?.tStat != null);
+    const tested = v.studies.filter((s) => s.benchmark && canTestWindow(s.windows[0]));
     const sig = tested.filter((s) => s.windows[0].significant);
     const day0 = v.studies.find((s) => s.day0)?.day0 ?? "n/a";
     const sensitivity = benchmarkSensitivity(v);
@@ -107,7 +108,7 @@ export function buildEventMemo(c: ResearchCase): MemoSection[] {
     marketParas.push(`${w.label}. Day 0: ${day0}. ${sigText}${ewText}${overlap}`.replace(/\s+/g, " ").trim());
   }
   marketParas.push(
-    "These are associations around a date, not proof that the event caused the move. Abnormal returns use a market model fitted on 120 sessions ending ten sessions before day 0; a move counts only if its t-statistic (with estimation error) and its rank among the asset's own previous 500 sessions both say it is unusual. US stocks are measured against their own benchmark and against the equal-weight S&P 500; where the two disagree, the finding is benchmark-sensitive.",
+    "These are associations around a date, not proof that the event caused the move. Abnormal returns use a market model fitted on 120 sessions ending ten sessions before day 0; a move counts only if its t-statistic (with estimation error) and its rank among up to 500 prior sessions both say it is unusual. US stocks are measured against their own benchmark and against the equal-weight S&P 500; where the two disagree, the finding is benchmark-sensitive.",
   );
   sections.push({ title: "How the event reached markets", kind: "data", paragraphs: marketParas });
 

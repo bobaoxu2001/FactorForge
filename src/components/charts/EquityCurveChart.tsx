@@ -11,7 +11,8 @@ export default function EquityCurveChart({ data }: { data: EquityPoint[] }) {
   const sampled = sample(data);
   const start = sampled[0]?.equity ?? 0;
   const last = sampled[sampled.length - 1]?.equity ?? start;
-  const ahead = last >= (sampled[sampled.length - 1]?.benchmarkEquity ?? last);
+  const lastBenchmark = sampled.at(-1)?.benchmarkEquity;
+  const comparable = sampled[0].benchmarkEquity !== null && lastBenchmark != null;
 
   return (
     <div className="card relative h-[320px] overflow-hidden p-4">
@@ -48,7 +49,7 @@ export default function EquityCurveChart({ data }: { data: EquityPoint[] }) {
         <div className="grid h-[86%] place-items-center text-[12px] text-ink-soft">Loading chart</div>
       )}
       <div className="absolute bottom-3 right-4 text-[10.5px] text-ink-soft">
-        Ends {ahead ? "above" : "below"} benchmark
+        {comparable ? (last > lastBenchmark ? "Ends above benchmark" : last < lastBenchmark ? "Ends below benchmark" : "Matches benchmark") : "Full-period benchmark unavailable"}
       </div>
     </div>
   );

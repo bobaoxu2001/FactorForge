@@ -1,4 +1,4 @@
-import type { EventStudy, WindowResult } from "./market";
+import { canTestWindow, type EventStudy, type WindowResult } from "./market";
 import { parseInstant } from "./time";
 import type { EpistemicClass } from "./types";
 
@@ -270,7 +270,7 @@ export function scenarioDirection(paths: PathTrace[]): ScenarioDirection {
 
 export function observedResponse(study: EventStudy | undefined, windowLabel = "[0,0]"): ObservedResponse | null {
   const w: WindowResult | undefined = study?.windows.find((x) => x.label === windowLabel);
-  if (!study || !w) return null;
+  if (!study || !w || !canTestWindow(w)) return null;
   return { windowLabel, day0: study.day0, benchmark: study.benchmark, raw: w.raw, abnormal: w.abnormal, tStat: w.tStat, placeboShare: w.placeboShare, significant: w.significant };
 }
 

@@ -7,7 +7,7 @@ import { getResearchProject } from "@/lib/intel/project";
 export const revalidate = 3600;
 export const metadata = { title: "Evidence explorer" };
 
-export default async function EvidencePage({ params: paramsPromise, searchParams: searchParamsPromise }: { params: Promise<{ projectId: string }>; searchParams: Promise<{ id?: string }> }) {
+export default async function EvidencePage({ params: paramsPromise, searchParams: searchParamsPromise }: { params: Promise<{ projectId: string }>; searchParams: Promise<{ id?: string | string[] }> }) {
   const params = await paramsPromise;
   const searchParams = (await searchParamsPromise) ?? {};
   const view = getResearchProject(params.projectId);
@@ -33,7 +33,7 @@ export default async function EvidencePage({ params: paramsPromise, searchParams
         evidence={view.evidence}
         hypotheses={view.hypotheses.map((h) => ({ id: h.id, title: h.title }))}
         memoCitations={memoCitations}
-        initialId={searchParams.id}
+        initialId={Array.isArray(searchParams.id) ? searchParams.id[0] : searchParams.id}
       />
     </div>
   );

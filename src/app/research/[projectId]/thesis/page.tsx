@@ -12,11 +12,21 @@ export const metadata = { title: "Thesis & decision support" };
 
 function shiftMonths(date: string, months: number): string {
   const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + months);
+  // Clamp month-end dates, so a leap-day review starts on 28 February a year earlier.
+  const day = d.getUTCDate();
+  d.setUTCMonth(d.getUTCMonth() + months + 1, 0);
+  d.setUTCDate(Math.min(day, d.getUTCDate()));
   return d.toISOString().slice(0, 10);
 }
 
-export default async function ThesisPage({ params: paramsPromise, searchParams: searchParamsPromise }: { params: Promise<{ projectId: string }>; searchParams: Promise<{ since?: string }> }) {
+function adoptionDate(value: string | string[] | undefined, first: string, last: string): string | null {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value < first || value >= last) return null;
+  // A round trip rejects impossible calendar days that Date normalises into the next month.
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : null;
+}
+
+export default async function ThesisPage({ params: paramsPromise, searchParams: searchParamsPromise }: { params: Promise<{ projectId: string }>; searchParams: Promise<{ since?: string | string[] }> }) {
   const params = await paramsPromise;
   const searchParams = (await searchParamsPromise) ?? {};
   const view = getResearchProject(params.projectId);
@@ -25,12 +35,14 @@ export default async function ThesisPage({ params: paramsPromise, searchParams: 
   const prices = getSnapshot(pid)!.prices.prices;
   const market = prices[view.config.marketBenchmark.symbol];
   const sector = prices[view.config.sectorBenchmark.symbol];
+  const firstDate = market.rows[0][0];
   const lastDate = market.rows.at(-1)![0];
-  const since = searchParams.since && /^\d{4}-\d{2}-\d{2}$/.test(searchParams.since) && searchParams.since < lastDate ? searchParams.since : shiftMonths(lastDate, -6);
-  const illustrative = !searchParams.since;
+  const latestAdoptionDate = new Date(Date.parse(lastDate) - 86_400_000).toISOString().slice(0, 10);
+  const adopted = adoptionDate(searchParams.since, firstDate, lastDate);
+  const since = adopted ?? shiftMonths(lastDate, -6);
   const focus = view.companies.filter((c) => c.coverage.focus);
 
-  // Outcome review: betas estimated on the year BEFORE `since` (no look-ahead), applied after it.
+  // Outcome review: betas estimated on the year through the adoption close, applied after it.
   const review = view.companies.map((c) => {
     const stock = adjCloses(prices[c.ticker]);
     const betas = marketSectorAttribution(stock, adjCloses(market), adjCloses(sector), shiftMonths(since, -12), since);
@@ -145,17 +157,26 @@ export default async function ThesisPage({ params: paramsPromise, searchParams: 
             {focus.map((c) => (
               <li key={c.ticker}>• {c.ticker}: market beta {view.attribution[c.ticker]?.marketBeta.toFixed(2) ?? "—"}, 1y vol {fmt.pctPlain(c.priceStats?.volatility1y, 0)}, 1y max drawdown {fmt.pctPlain(c.priceStats?.maxDrawdown1y, 0)}, average daily traded value {fmt.usdM(c.priceStats?.avgDollarVolume3m)}.</li>
             ))}
-            <li>• Position sizing, transaction costs and cash allocation are a portfolio decision outside this research view. The Trade Simulator and Paper Observation pages model execution costs for simulated positions.</li>
+            <li>• The Trade Simulator fills at the displayed close without fees or slippage. Paper Observation lists separate fee and slippage assumptions for each strategy.</li>
           </ul>
         </Panel>
         <Panel eyebrow="Historical thesis review" title="Was the outcome research insight or market movement?">
           <form className="mb-3 flex flex-wrap items-end gap-2 text-[12px]" method="get">
             <label className="text-ink-soft">Thesis adopted on
-              <input type="date" name="since" defaultValue={since} max={lastDate} className="ml-2 h-8 rounded-md border border-line bg-ink/[0.04] px-2 text-ink" />
+              <input type="date" name="since" defaultValue={adopted ?? ""} min={firstDate} max={latestAdoptionDate} required className="ml-2 h-8 rounded-md border border-line bg-ink/[0.04] px-2 text-ink" />
             </label>
             <button className="h-8 rounded-md border border-accent/35 bg-accent/[0.08] px-3 text-accent">Review</button>
           </form>
-          {illustrative && <div className="mb-2"><Note tone="warn">No thesis adoption date set. Showing the last six months to illustrate the method; this is not a review of a past call.</Note></div>}
+          {!adopted && (
+            <div className="mb-2">
+              <Note tone="warn">
+                <strong>Illustrative review</strong> · The table shows the six months through {lastDate}.{" "}
+                {searchParams.since
+                  ? `Choose one valid adoption date between ${firstDate} and ${latestAdoptionDate} to review a past call.`
+                  : "Enter a thesis adoption date to review a past call."}
+              </Note>
+            </div>
+          )}
           <table className="w-full text-right text-[12px]">
             <thead className="text-[10.5px] text-ink-soft"><tr><th className="py-1 text-left">Since {since}</th><th>Total</th><th>Market</th><th>Sector</th><th>Residual</th></tr></thead>
             <tbody className="divide-soft">
@@ -176,7 +197,7 @@ export default async function ThesisPage({ params: paramsPromise, searchParams: 
               ))}
             </tbody>
           </table>
-          <p className="mt-2 text-[11px] leading-relaxed text-ink-soft">Betas are estimated on the 12 months before the adoption date and applied afterwards, so the split uses no future information. Pieces are sums of daily returns (they add up exactly; compounding is approximate). A thesis &ldquo;worked&rdquo; only if the residual moved in its direction and the reason matches the evidence recorded at adoption.</p>
+          <p className="mt-2 text-[11px] leading-relaxed text-ink-soft">Prices run through {lastDate}. Betas use the 12 months ending on the selected date and apply to subsequent trading days. The components add up to the sum of daily returns before compounding. A thesis &ldquo;worked&rdquo; only if the residual moved in its direction and the reason matches the evidence recorded at adoption.</p>
         </Panel>
       </div>
 

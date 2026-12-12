@@ -71,6 +71,13 @@ export async function POST(request: Request) {
   const view = getResearchProject(req.projectId);
   if (!view) return NextResponse.json({ error: "Unknown project." }, { status: 404 });
 
+  // Only project identifiers belong in model focus fields.
+  if ((req.hypothesisId && !view.hypotheses.some((h) => h.id === req.hypothesisId))
+    || (req.ticker && !view.companies.some((c) => c.ticker === req.ticker?.toUpperCase()))
+    || (req.stakeholderId && !view.config.stakeholders.some((s) => s.id === req.stakeholderId))) {
+    return NextResponse.json({ error: "Unknown project focus." }, { status: 400 });
+  }
+
   const limit = await checkRateLimit(`copilot:ip:${clientIp(request)}`, limitPerHour(), HOUR_MS);
   if (!limit.allowed) {
     return NextResponse.json({ error: "Rate limit reached for the research copilot. Try again later." }, { status: 429, headers: { "retry-after": String(limit.retryAfterSeconds) } });
@@ -89,11 +96,10 @@ export async function POST(request: Request) {
     origin: "ai-generated",
   };
 
-  // Notes containing possible MNPI, or text without explicit opt-in, never reach the model.
-  const textTask = req.task === "notes-analysis" || req.task === "kpi-extract";
+  // Screen both free-text fields on every workflow, including general questions.
   // Reproducible screen directions and arithmetic come from the research engine.
   const templateTask = req.task === "interview-guide" || req.task === "evidence-check" || req.task === "hypotheses";
-  const useModel = isDeepseekConfigured() && retrieved.length > 0 && !(textTask && screen.blockAi) && !templateTask;
+  const useModel = isDeepseekConfigured() && retrieved.length > 0 && !screen.blockAi && !templateTask;
   if (useModel) {
     const raw = await callDeepseekJson<unknown>({
       messages: [

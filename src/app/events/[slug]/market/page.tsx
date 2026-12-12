@@ -3,7 +3,7 @@ import { caseMetadata } from "@/lib/events/caseMetadata";
 import { pct, tone } from "@/components/events/EventUI";
 import { Note, Panel } from "@/components/intel/ui";
 import { caseBySlug, instrument } from "@/data/events";
-import type { EventStudy, WindowResult } from "@/lib/events/market";
+import { canTestWindow, type EventStudy, type WindowResult } from "@/lib/events/market";
 import { benchmarkSensitivity, eventReactionSummary, windowView } from "@/lib/events/view";
 
 export const generateMetadata = ({ params }: { params: Promise<{ slug: string }> }) => caseMetadata(params, "Market reaction");
@@ -13,31 +13,34 @@ const PERSISTENCE_LABEL: Record<EventStudy["persistence"], string> = {
   "partially-reversed": "partly reversed",
   reversed: "reversed",
   "no-significant-reaction": "within noise",
-  "insufficient-data": "too early",
+  "insufficient-data": "insufficient data",
 };
 
 function describe(w: WindowResult | undefined): string | undefined {
   if (!w || w.tStat == null) return undefined;
   const placebo = w.placeboShare == null ? "" : ` · ${(w.placeboShare * 100).toFixed(1)}% of the previous ${w.placeboN} sessions moved at least as much`;
-  return `t = ${w.tStat.toFixed(2)}${placebo}${w.complete ? "" : " · window not complete"}`;
+  return `t = ${w.tStat.toFixed(2)}${placebo}`;
 }
 
 /** Day-0 cells print t and placebo rank under the figure, so they read without hovering (and on touch screens). */
-function Cell({ w, value, emphasis = false, detail = false }: { w?: WindowResult; value: number | null; emphasis?: boolean; detail?: boolean }) {
-  const sig = !!w?.significant;
-  const complete = w?.complete ?? true;
+function Cell({ w, value, emphasis = false, detail = false, raw = false }: { w?: WindowResult; value: number | null; emphasis?: boolean; detail?: boolean; raw?: boolean }) {
+  if (w && !w.complete) {
+    return <td className="num px-2 py-2 text-right align-top text-[11px] text-ink-muted">Pending<span className="block">{w.days} {w.days === 1 ? "bar" : "bars"}</span></td>;
+  }
+  const sig = !!w?.significant && !raw;
   return (
-    <td className={`num px-2 py-2 text-right align-top ${tone(value)} ${sig ? "font-semibold" : ""} ${emphasis ? "text-[13px]" : ""} ${complete ? "" : "opacity-60"}`} title={describe(w)}>
+    <td className={`num px-2 py-2 text-right align-top ${tone(value)} ${sig ? "font-semibold" : ""} ${emphasis ? "text-[13px]" : ""}`} title={raw ? undefined : describe(w)}>
       {pct(value)}
       {sig && (
         <span className="ml-0.5 text-[11px] text-ink-soft" aria-label="significant">
           *
         </span>
       )}
-      {detail && w?.tStat != null && (
+      {detail && w && !canTestWindow(w) && <span className="block text-[10.5px] text-ink-soft">Insufficient history</span>}
+      {detail && w?.tStat != null && canTestWindow(w) && (
         <span className="block text-[10.5px] font-normal text-ink-soft">
-          t {w.tStat.toFixed(1)}
-          {w.placeboShare != null && ` · ${(w.placeboShare * 100).toFixed(0)}%`}
+          t {w.tStat.toFixed(2)}
+          {w.placeboShare != null && ` · ${(w.placeboShare * 100).toFixed(1)}%`}
         </span>
       )}
     </td>
@@ -52,7 +55,7 @@ export default async function EventMarketPage({ params }: { params: Promise<{ sl
   return (
     <div className="space-y-5">
       <Note>
-        <strong className="font-semibold">Associations around a date, not proof of cause.</strong> Abnormal return is the part of a move its benchmark does not explain: actual return minus α + β × benchmark return, with α and β fitted on 120 sessions that end ten sessions before day 0. Day 0 is the first daily bar that closed after the event, so an event after the New York close starts on the next session. A figure is bold with * only when two checks agree: the t-statistic (which includes the error in estimating α and β, so a big market day widens the band) is at least 1.96, and no more than 5% of the asset&apos;s own previous 500 sessions moved as much. Under each day-0 figure are both numbers: the t-statistic, then the share of those 500 sessions that moved at least as much. The &ldquo;vs equal-weight&rdquo; column repeats day 0 against the equal-weight S&amp;P 500 (RSP), which the largest stocks do not dominate. Not passing both checks means no statistically distinguishable move under this benchmark and model; it does not show that nothing company-specific happened. Faded figures belong to windows that have not finished.
+        <strong className="font-semibold">Market moves show association, not causation.</strong> Day 0 starts with the first close after the event. Abnormal return equals the actual return minus (α + β × benchmark return). The model uses up to 120 prior sessions and leaves a ten-session gap before day 0. With fewer than 60 sessions it subtracts the benchmark return directly. A star requires |t| ≥ 1.96 and an absolute move matched or exceeded in at most 5% of historical windows of the same length. We require at least 100 such windows over up to 500 prior sessions. Each day-0 cell shows t and the historical share. The equal-weight column uses the S&amp;P 500 equal-weight index (RSP). Pending cells show how many bars are available.
       </Note>
 
       {c.windows.map((w) => {
@@ -63,7 +66,7 @@ export default async function EventMarketPage({ params }: { params: Promise<{ sl
         const overlapLabels = Object.entries(v.overlaps).filter(([, xs]) => xs.length);
         const day0s = [...new Set(v.studies.map((s) => s.day0).filter(Boolean))];
         const hasEqualWeight = Object.keys(v.equalWeight).length > 0;
-        const sigBySymbol = new Map(v.studies.map((s) => [s.symbol, s.windows[0]?.significant ?? false]));
+        const testedBySymbol = new Map(v.studies.filter((s) => canTestWindow(s.windows[0])).map((s) => [s.symbol, s.windows[0].significant]));
         return (
           <section key={w.id} id={w.id} className="scroll-mt-28">
             <Panel
@@ -134,10 +137,10 @@ export default async function EventMarketPage({ params }: { params: Promise<{ sl
                           {adj ? <Cell w={w0} value={w0?.abnormal ?? null} emphasis detail /> : <td className="px-2 py-2 text-right align-top text-[11.5px] text-ink-soft">benchmark</td>}
                           <td className={`num px-2 py-2 text-right ${tone(w0?.raw ?? null)}`}>{pct(w0?.raw ?? null)}</td>
                           {hasEqualWeight && (ew ? <Cell w={ew} value={ew.abnormal} detail /> : <td className="px-2 py-2 text-right align-top text-ink-soft">—</td>)}
-                          <Cell w={adj ? w1 : undefined} value={(adj ? w1?.abnormal : w1?.raw) ?? null} />
-                          <Cell w={adj ? w4 : undefined} value={(adj ? w4?.abnormal : w4?.raw) ?? null} />
-                          <Cell w={adj ? w19 : undefined} value={(adj ? w19?.abnormal : w19?.raw) ?? null} />
-                          <td className="num px-2 py-2 text-ink-muted">{s.benchmark ? `${s.benchmark} · ${s.model.method === "market-model" ? s.model.beta.toFixed(2) : "1 (adj.)"}` : "—"}</td>
+                          <Cell w={w1} raw={!adj} value={(adj ? w1?.abnormal : w1?.raw) ?? null} />
+                          <Cell w={w4} raw={!adj} value={(adj ? w4?.abnormal : w4?.raw) ?? null} />
+                          <Cell w={w19} raw={!adj} value={(adj ? w19?.abnormal : w19?.raw) ?? null} />
+                          <td className="num px-2 py-2 text-ink-muted">{s.benchmark && s.day0 ? `${s.benchmark} · ${s.model.method === "market-model" ? s.model.beta.toFixed(2) : "1 (adj.)"}` : "—"}</td>
                           <td className="num px-2 py-2 text-right text-ink-muted">{s.volumeRatio ? `${s.volumeRatio.toFixed(1)}×` : "—"}</td>
                           <td className="px-2 py-2 text-ink-muted md:pr-6" title={s.persistenceNote}>
                             {PERSISTENCE_LABEL[s.persistence]}
@@ -153,11 +156,12 @@ export default async function EventMarketPage({ params }: { params: Promise<{ sl
                   <h3 className="section-label">Day-0 abnormal return by group (equal-weighted mean of members)</h3>
                   <ul className="mt-2 space-y-1.5">
                     {groups.map((g) => {
-                      const sigCount = g.members.filter((m) => sigBySymbol.get(m)).length;
+                      const tested = g.members.filter((m) => testedBySymbol.has(m));
+                      const sigCount = tested.filter((m) => testedBySymbol.get(m)).length;
                       return (
                         <li key={g.group} className="grid grid-cols-[minmax(0,180px)_1fr_64px] items-center gap-3 text-[12.5px]">
                           <span className="truncate text-ink-muted" title={g.members.join(", ")}>
-                            {g.group} <span className="text-ink-soft">({sigCount}/{g.n} sig.)</span>
+                            {g.group} <span className="text-ink-soft">({sigCount}/{tested.length} sig.)</span>
                           </span>
                           <span className="relative h-3 rounded-sm bg-panel2" aria-hidden>
                             <span className="absolute inset-y-0 left-1/2 w-px bg-line" />

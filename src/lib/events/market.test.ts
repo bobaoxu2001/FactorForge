@@ -2,9 +2,11 @@
 import { describe, expect, it } from "vitest";
 import { BINANCE_CASE } from "@/data/events/cases/binance";
 import { AI_DATACENTER_CASE } from "@/data/events/cases/aiDatacenter";
-import { carVariance, eventStudy, fitMarketModel, alignReturns, type PriceSeries } from "./market";
+import { carVariance, eventStudy, fitMarketModel, alignReturns, groupReactions, type PriceSeries } from "./market";
+import { compareWithMarket } from "./impact";
 import { barCloseInstant, firstReactionIndex, parseInstant } from "./time";
-import { windowView } from "./view";
+import { series, windowView } from "./view";
+import { sliceToCutoff } from "./forecast";
 
 function synthetic(symbol: string, returns: number[], start = "2026-01-01", calendar: PriceSeries["calendar"] = "crypto-utc"): PriceSeries {
   const dates: string[] = [];
@@ -119,10 +121,45 @@ describe("benchmark-adjusted (abnormal) returns", () => {
     expect(aligned.asset).toHaveLength(aligned.bench!.length);
   });
 
-  it("marks windows that run past the data as incomplete instead of truncating them", () => {
-    const w = windowView(AI_DATACENTER_CASE, "W-A-SELL")!;
-    const smh = w.studies.find((s) => s.symbol === "SMH")!;
-    expect(smh.windows.find((x) => x.label === "[0,19]")!.complete).toBe(false);
+  it("keeps the SMH twenty-session window pending at the original edition cutoff", () => {
+    const asOf = (symbol: string) => sliceToCutoff(series(symbol)!, "2026-11-06");
+    const window = windowView(AI_DATACENTER_CASE, "W-A-SELL")!;
+    const smh = eventStudy(asOf("SMH"), asOf("SPY"), window.event.occurredAt);
+    expect(smh.windows.find((x) => x.label === "[0,19]")).toMatchObject({ complete: false, days: 2, abnormal: null, significant: false });
+  });
+
+  it("does not mark a two-day shock as a significant five-day outcome before all five closes exist", () => {
+    const m = noise(276, 11);
+    const r = m.map((x, i) => x + (i === 271 ? -0.13 : 0.2 * x ** 2));
+    const at = "2026-09-30T12:00:00Z";
+    const partial = eventStudy(synthetic("A", r.slice(0, 273)), synthetic("B", m.slice(0, 273)), at);
+    const full = eventStudy(synthetic("A", r), synthetic("B", m), at);
+    const hypothesis = { direction: "down", target: "price", metric: "price", horizon: "event-window", windowLabel: "[0,4]" } as const;
+    expect(partial.windows[1]).toMatchObject({ complete: true, significant: true });
+    expect(partial.windows[2]).toMatchObject({
+      complete: false, days: 2, endDate: "2026-10-01", significant: false,
+      raw: null, benchmark: null, abnormal: null, tStat: null, placeboShare: null, placeboN: 0,
+    });
+    expect(compareWithMarket(hypothesis, partial, "[0,4]").state).toBe("no-data");
+    expect(groupReactions([partial], () => "group", "[0,4]")[0]).toMatchObject({ n: 0, meanAbnormal: null, meanRaw: null });
+    expect(full.windows[2]).toMatchObject({ complete: true, significant: true, days: 5 });
+    expect(compareWithMarket(hypothesis, full, "[0,4]").state).toBe("aligned");
+  });
+
+  it("does not turn the first return after a listing into a reaction to a much earlier event", () => {
+    const s = synthetic("IPO", [0.1, -0.05, 0.01]);
+    const before = eventStudy(s, null, "2025-01-01T00:00:00Z");
+    expect(before).toMatchObject({ day0: null, lastPreEventBar: null, windows: [], persistence: "insufficient-data" });
+    const after = eventStudy(s, null, "2026-01-02T00:00:00Z");
+    expect(after).toMatchObject({ day0: "2026-01-02", lastPreEventBar: "2026-01-01", persistence: "insufficient-data" });
+    expect(after.windows[0].raw).toBeCloseTo(0.1);
+  });
+
+  it("requires enough historical observations before judging persistence", () => {
+    const r = [...noise(99, 43), 0.12, 0, 0, 0, 0];
+    const study = eventStudy(synthetic("A", r), null, "2026-04-11T12:00:00Z");
+    expect(study.windows[0]).toMatchObject({ significant: false, placeboN: 99 });
+    expect(study.persistence).toBe("insufficient-data");
   });
 });
 

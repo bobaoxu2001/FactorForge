@@ -1,3 +1,4 @@
+import { PriceCoverage } from "@/components/research/MarketRegimeBanner";
 import type { Metadata } from "next";
 import Link from "next/link";
 import StatusBadge from "@/components/badges/StatusBadge";
@@ -19,7 +20,7 @@ export const metadata: Metadata = {
 };
 
 export default async function ReportsPage() {
-  const { radarCandidates, signalConcentration, metadata, hotspots, modelPortfolio } = await getResearchDataset();
+  const { marketStress, radarCandidates, signalConcentration, metadata, hotspots, modelPortfolio } = await getResearchDataset();
   const demotedCount = radarCandidates.filter((c) => c.redundancy?.demoted).length;
   const [cards, concentrationNote] = await Promise.all([
     Promise.all(
@@ -47,6 +48,8 @@ export default async function ReportsPage() {
           </div>
         }
       />
+
+      <PriceCoverage report={marketStress} />
 
       <AiTransparencyNote />
 

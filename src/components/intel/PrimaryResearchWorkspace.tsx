@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import type { StakeholderCategory } from "@/data/research/types";
 import { analyzeNotes, contradictionsWithHypotheses, crossSourceAgreement, redactPersonalData, screenText, type ScreenFlag } from "@/lib/intel/primary";
-import { migrateWorkspace, newId, serializeWorkspace, type InterviewRecord } from "@/lib/intel/workspace";
+import { newId, parseWorkspaceImport, serializeWorkspace, type InterviewRecord } from "@/lib/intel/workspace";
 import { OriginChip, StatusChip } from "./ui";
 import { useWorkspace } from "./useWorkspace";
 
@@ -34,6 +34,11 @@ export default function PrimaryResearchWorkspace({ projectId, stakeholders }: { 
   const coverage = stakeholders.map((s) => ({ s, n: interviews.filter((r) => r.stakeholderId === s.id).length }));
 
   const save = () => {
+    // Rewriting a file path would silently break the reference used for verification.
+    if (redactPersonalData(documentRef) !== documentRef) {
+      setMessage("Use an anonymised document reference without contact details or personal IDs.");
+      return;
+    }
     if (flags.length > 0 && !acknowledged) {
       setMessage("Review the compliance flags and confirm before saving.");
       return;
@@ -65,9 +70,10 @@ export default function PrimaryResearchWorkspace({ projectId, stakeholders }: { 
     setNotes("");
     setSourceDescription("");
     setDocumentRef("");
+    setConsentToQuote(false);
     setAcknowledged(false);
     setStatus("unverified");
-    setMessage("Saved to this browser. It is not sent anywhere.");
+    setMessage("Interview added to your workspace.");
   };
 
   const exportJson = () => {
@@ -82,11 +88,11 @@ export default function PrimaryResearchWorkspace({ projectId, stakeholders }: { 
 
   const importJson = async (file: File) => {
     try {
-      const imported = migrateWorkspace(JSON.parse(await file.text()));
-      dispatch({ type: "replace", state: { ...imported, interviews: [...state.interviews.filter((r) => !imported.interviews.some((i) => i.id === r.id)), ...imported.interviews] } });
-      setMessage(`Imported ${imported.interviews.length} interview(s). Invalid or mislabelled records were dropped.`);
-    } catch {
-      setMessage("Could not read that file.");
+      const imported = parseWorkspaceImport(JSON.parse(await file.text()));
+      const error = dispatch({ type: "import", state: imported });
+      setMessage(error ?? `Workspace merged: ${imported.interviews.length} valid interview record(s) in the file. Existing entries were kept on conflicts; invalid records were omitted.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not read that file.");
     }
   };
 
@@ -108,14 +114,20 @@ export default function PrimaryResearchWorkspace({ projectId, stakeholders }: { 
               </select>
             </label>
             <label className="text-[11px] text-ink-soft">Interview date
-              <input type="date" value={interviewDate} onChange={(e) => setInterviewDate(e.target.value)} className={`${input} mt-1`} />
+              <input type="date" value={interviewDate} onInput={(e) => setInterviewDate(e.currentTarget.value)} onChange={(e) => setInterviewDate(e.target.value)} className={`${input} mt-1`} />
             </label>
           </div>
           <label className="block text-[11px] text-ink-soft">Source description (role, not name)
-            <input value={sourceDescription} onChange={(e) => setSourceDescription(e.target.value)} placeholder="e.g. Owner, 40-truck reefer fleet, Midwest" className={`${input} mt-1`} />
+            <input value={sourceDescription} onChange={(e) => {
+              setSourceDescription(e.target.value);
+              setAcknowledged(false);
+            }} placeholder="e.g. Owner, 40-truck reefer fleet, Midwest" className={`${input} mt-1`} />
           </label>
           <label className="block text-[11px] text-ink-soft">Notes
-            <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={6} placeholder="What did they observe directly? Volumes, spot vs contract rates ex-fuel, capacity, fuel, inventory…" className={`${input} mt-1`} />
+            <textarea value={notes} onChange={(e) => {
+              setNotes(e.target.value);
+              setAcknowledged(false);
+            }} rows={6} placeholder="What did they observe directly? Volumes, spot vs contract rates ex-fuel, capacity, fuel, inventory…" className={`${input} mt-1`} />
           </label>
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="text-[11px] text-ink-soft">Verification status
@@ -136,12 +148,12 @@ export default function PrimaryResearchWorkspace({ projectId, stakeholders }: { 
             </div>
           )}
           <div className="flex flex-wrap items-center gap-3">
-            <button onClick={save} disabled={!notes.trim()} className="rounded-lg border border-accent/35 bg-accent/[0.08] px-3 py-1.5 text-[12.5px] text-accent hover:bg-accent/[0.15] disabled:opacity-40">Save interview</button>
+            <button onClick={save} disabled={!ready || !notes.trim()} className="rounded-lg border border-accent/35 bg-accent/[0.08] px-3 py-1.5 text-[12.5px] text-accent hover:bg-accent/[0.15] disabled:opacity-40">Save interview</button>
             {message && <span className="text-[11.5px] text-ink-muted">{message}</span>}
           </div>
         </section>
 
-        <section className="card space-y-3 p-4">
+        <section className="card min-w-0 space-y-3 p-4">
           <h3 className="text-[14px] font-semibold text-ink">Coverage tracker</h3>
           <ul className="space-y-1.5 text-[12px]">
             {coverage.map(({ s, n }) => (
@@ -153,15 +165,16 @@ export default function PrimaryResearchWorkspace({ projectId, stakeholders }: { 
           </ul>
           <div className="text-[12px] text-ink-muted">Fieldwork coverage: <span className="text-ink">{interviews.length === 0 ? "proposed; no completed interviews" : agreement.some((a) => a.agreement === "disagree") ? "recorded accounts contain disagreements requiring review" : "records available; corroboration and coverage still require review"}</span></div>
           <div className="flex flex-wrap gap-2 text-[12px]">
-            <button onClick={exportJson} className="rounded-lg border border-line px-3 py-1.5 text-ink-muted hover:text-ink">Export workspace (JSON)</button>
-            <button onClick={() => fileRef.current?.click()} className="rounded-lg border border-line px-3 py-1.5 text-ink-muted hover:text-ink">Import…</button>
-            <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
+            <button onClick={exportJson} disabled={!ready} className="rounded-lg border border-line px-3 py-1.5 text-ink-muted hover:text-ink disabled:opacity-40">Export workspace (JSON)</button>
+            <button onClick={() => fileRef.current?.click()} disabled={!ready} className="rounded-lg border border-line px-3 py-1.5 text-ink-muted hover:text-ink disabled:opacity-40">Import…</button>
+            <input ref={fileRef} type="file" accept="application/json" aria-label="Import workspace JSON" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void importJson(file); }} />
           </div>
+          <p className="text-[11.5px] text-ink-soft">Import adds missing records and memo sections across your workspace. Existing browser entries are kept when IDs or fields conflict.</p>
           {agreement.length > 0 && (
-            <div>
-              <div className="mb-1 text-[11px] text-ink-soft">Cross-source comparison</div>
-              <table className="w-full text-left text-[11.5px]">
-                <thead className="text-ink-soft"><tr><th className="py-1">Theme</th><th>Up</th><th>Down</th><th>Mixed</th><th>Read</th></tr></thead>
+            <div className="overflow-x-auto">
+              <div className="mb-1 text-[11px] text-ink-soft">Interview comparison · Agreement requires at least two directional accounts and no opposing direction. Check source independence separately.</div>
+              <table className="w-full min-w-[340px] text-left text-[11.5px]">
+                <thead className="text-ink-soft"><tr><th className="py-1">Theme</th><th>Up</th><th>Down</th><th>Mixed / unclear</th><th>Read</th></tr></thead>
                 <tbody className="divide-soft text-ink-muted">
                   {agreement.map((a) => (
                     <tr key={a.theme}><td className="py-1 text-ink">{a.label}</td><td>{a.up.length}</td><td>{a.down.length}</td><td>{a.mixed.length}</td><td className={a.agreement === "disagree" ? "text-amber-700" : ""}>{a.agreement}</td></tr>
@@ -188,7 +201,9 @@ export default function PrimaryResearchWorkspace({ projectId, stakeholders }: { 
                 <div className="flex items-center gap-2">
                   <OriginChip origin="user-primary" />
                   <StatusChip status={record.status} />
-                  <button onClick={() => dispatch({ type: "interview/delete", id })} className="text-[11.5px] text-rose-700 hover:text-ink">Delete</button>
+                  <button onClick={() => {
+                    if (window.confirm("Delete this interview and its evidence note from your workspace? This cannot be undone.")) dispatch({ type: "interview/delete", id });
+                  }} className="text-[11.5px] text-rose-700 hover:text-ink">Delete</button>
                 </div>
               </div>
               <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-ink-muted">{record.notes}</p>

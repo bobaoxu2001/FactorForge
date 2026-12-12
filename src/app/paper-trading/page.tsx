@@ -1,3 +1,4 @@
+import { PriceCoverage } from "@/components/research/MarketRegimeBanner";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Activity, ArrowUpRight, BarChart3, Clock3, Radio, ShieldCheck, Trophy, WalletCards } from "lucide-react";
@@ -45,7 +46,7 @@ export default async function PaperTradingPage() {
     const curve = o.candidate.result.equityCurve;
     const last = curve.at(-1)?.equity;
     const prev = curve.at(-2)?.equity;
-    const todayReturn = prev && prev > 0 && last ? last / prev - 1 : 0;
+    const todayReturn = prev && prev > 0 && last !== undefined ? last / prev - 1 : 0;
     const badge = d.status === "stable" ? "Resilient" : d.status === "watch" ? "Watch" : "Under Stress";
     return {
       id: o.id,
@@ -61,16 +62,20 @@ export default async function PaperTradingPage() {
   });
   const shortlistCount = radarCandidates.filter((candidate) => candidate.status === "radar candidate" || candidate.status === "continue observing").length;
   const observedCount = paperObservations.length;
-  const shareLine = `${observedCount} ${observedCount === 1 ? "strategy" : "strategies"} observed · ${desk.bookReturnLabel} ledger-tracked return · ${pct(paperAccount.maxObservedDrawdown)} max observed drawdown · ${dailyReview.winners}W/${dailyReview.losers}L`;
+  const returnLabel = !paperAccount.activeObservations ? "No active positions" : desk.persisted ? "Ledger return" : "Estimated return";
+  const returnSummary = paperAccount.activeObservations ? `${desk.bookReturnLabel} ${returnLabel.toLowerCase()}` : returnLabel;
+  const shareLine = `${observedCount} ${observedCount === 1 ? "strategy" : "strategies"} observed · ${returnSummary} · ${pct(paperAccount.maxObservedDrawdown)} worst strategy backtest drawdown · ${dailyReview.winners}W/${dailyReview.losers}L`;
 
   return (
     <div className="space-y-8">
+      <PriceCoverage report={marketStress} />
+
       <section className="hero-shell p-5 md:p-7">
         <div className="relative grid gap-6 xl:grid-cols-[1.05fr_0.95fr] xl:items-stretch">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-emerald-600/25 bg-emerald-300/[0.08] px-3 py-1.5 text-[11px] font-semibold text-emerald-800">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-              Live paper desk · simulation only
+              Paper desk · simulation only
             </div>
             <h1 className="mt-3 max-w-[22ch] text-[34px] font-semibold leading-[1.08] text-ink md:text-[46px]">
               Public track record for radar-admitted strategies.
@@ -79,7 +84,7 @@ export default async function PaperTradingPage() {
               A desk-style view of the simulated strategy book: current holdings, admission funnel, observed P&amp;L, drawdown pressure, and the post-market tape. No broker is connected and no real order is routed.
             </p>
             <div className="mt-5 grid grid-cols-1 gap-2 text-[12px] text-ink-muted sm:grid-cols-2">
-              <DeskPill icon={Radio} label={`${observedCount}/${paperAccount.observationSlots}`} detail="live slots" tone="green" />
+              <DeskPill icon={Radio} label={`${observedCount}/${paperAccount.observationSlots}`} detail="observation slots" tone="green" />
               <DeskPill icon={ShieldCheck} label={paperAccount.riskBudgetStatus} detail="risk budget" tone="cyan" />
               <DeskPill icon={WalletCards} label={usd(desk.bookValue)} detail="sim book value" tone="blue" />
               <DeskPill icon={Clock3} label={dailyReview.asOf} detail="last review" tone="amber" />
@@ -102,7 +107,7 @@ export default async function PaperTradingPage() {
               <StatusBadge status={paperAccount.riskBudgetStatus} />
             </div>
             <div className="mt-5 grid grid-cols-2 gap-3">
-              <SnapshotStat label="Ledger return" value={desk.bookReturnLabel} tone={desk.bookReturn >= 0 ? "positive" : "negative"} />
+              <SnapshotStat label={returnLabel} value={desk.bookReturnLabel} tone={desk.bookReturn >= 0 ? "positive" : "negative"} />
               <SnapshotStat label="Unrealized P&L" value={usd(desk.bookPnl)} tone={desk.bookPnl >= 0 ? "positive" : "negative"} />
               <SnapshotStat label="Active signals" value={String(paperAccount.activeObservations)} />
               <SnapshotStat label="Exposure" value={pctPlain(paperAccount.exposurePct)} tone="accent" />
@@ -111,7 +116,9 @@ export default async function PaperTradingPage() {
               <div className="text-[10.5px] text-accent/70">Public line</div>
               <p className="mt-2 text-[13px] leading-relaxed text-ink">{shareLine}</p>
               <p className="mt-2 text-[11.5px] leading-relaxed text-ink-soft">
-                Returns are measured from local ledger observation price, not from the full historical backtest.
+                {!paperAccount.activeObservations ? "A return requires an active position." : desk.persisted
+                  ? "Return on allocated capital uses saved entry prices and the last accepted closing marks."
+                  : "An estimate includes temporary or backtest values. Only saved ledger entries appear in the public track record."}
               </p>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3">
@@ -141,13 +148,13 @@ export default async function PaperTradingPage() {
 
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8">
         <MetricCard label="Observed" value={`${observedCount}/${shortlistCount}`} hint="from radar shortlist" tone="accent" />
-        <MetricCard label="Live signals" value={String(paperAccount.activeObservations)} hint="active or holding" />
+        <MetricCard label="Active signals" value={String(paperAccount.activeObservations)} hint="active or holding" />
         <MetricCard label="Book value" value={usd(desk.bookValue)} tone={desk.bookPnl >= 0 ? "positive" : "negative"} />
-        <MetricCard label="Ledger return" value={desk.bookReturnLabel} tone={desk.bookReturn >= 0 ? "positive" : "negative"} />
+        <MetricCard label={returnLabel} value={desk.bookReturnLabel} tone={desk.bookReturn >= 0 ? "positive" : "negative"} />
         <MetricCard label="Winners" value={String(dailyReview.winners)} tone="positive" />
         <MetricCard label="Losers" value={String(dailyReview.losers)} tone={dailyReview.losers > 0 ? "negative" : "default"} />
-        <MetricCard label="Max DD" value={pct(paperAccount.maxObservedDrawdown)} tone={paperAccount.maxObservedDrawdown < -0.2 ? "negative" : "default"} />
-        <MetricCard label="Real data" value={`${metadata.realDataCount}/${metadata.symbolCount}`} hint="provider-backed" />
+        <MetricCard label="Backtest DD" value={pct(paperAccount.maxObservedDrawdown)} tone={paperAccount.maxObservedDrawdown < -0.2 ? "negative" : "default"} />
+        <MetricCard label="Observed series" value={`${metadata.realDataCount}/${metadata.symbolCount}`} hint="provider or archive" />
       </section>
 
       <ModelPortfolioCard
@@ -182,7 +189,7 @@ export default async function PaperTradingPage() {
                 <th className="px-4 py-3 text-left">Desk rank</th>
                 <th className="px-4 py-3 text-left">Strategy</th>
                 <th className="px-4 py-3 text-left">Symbol</th>
-                <th className="px-4 py-3 text-right">Ledger return</th>
+                <th className="px-4 py-3 text-right">Return</th>
                 <th className="px-4 py-3 text-right">P&L</th>
                 <th className="px-4 py-3 text-left">Entry → Current</th>
                 <th className="px-4 py-3 text-right">Radar score</th>
@@ -228,7 +235,7 @@ export default async function PaperTradingPage() {
                     <td className="px-4 py-3"><StatusBadge status={observation.status} /></td>
                     <td className="px-4 py-3">
                       <StatusBadge status={observation.ledger ? ledgerStatusLabel(observation.ledger.source) : "backtest estimate"} />
-                      {observation.ledger && <div className="mt-1 text-[11px] text-ink-soft">{observation.ledger.daysLive} days live</div>}
+                      {observation.ledger && <div className="mt-1 text-[11px] text-ink-soft">{observation.ledger.daysLive} days observed</div>}
                     </td>
                     <td className="max-w-[260px] truncate px-4 py-3 text-ink-muted">{observation.recentSignal}</td>
                     <td className="px-4 py-3 text-ink-muted">{observation.nextCheck}</td>
@@ -240,7 +247,7 @@ export default async function PaperTradingPage() {
         </div>
         {paperObservations.length === 0 && (
           <div className="mt-5">
-            <EmptyState title="No observed strategy is live yet." message="The radar has not found a candidate that passes every admission and concentration gate." />
+            <EmptyState title="No strategies under observation yet." message="The radar has not found a candidate that passes every admission and concentration gate." />
           </div>
         )}
       </section>
@@ -288,11 +295,11 @@ export default async function PaperTradingPage() {
 
               <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-5">
                 <MetricCard label="Sim capital" value={usd(observation.simulatedCapital)} />
-                <MetricCard label="Ledger return" value={pct(observation.simulatedReturn)} tone={observation.simulatedReturn >= 0 ? "positive" : "negative"} />
+                <MetricCard label={observation.ledger?.source === "persistent" ? "Ledger return" : "Estimated return"} value={pct(observation.simulatedReturn)} tone={observation.simulatedReturn >= 0 ? "positive" : "negative"} />
                 <MetricCard label="Score" value={String(observation.candidate.score)} tone="accent" />
                 <MetricCard label="Position" value={result.metrics.currentPosition} />
-                <MetricCard label="Days live" value={String(observation.ledger?.daysLive ?? 0)} />
-                {observation.ledger && <MetricCard label="Ledger P&L" value={usd(observation.ledger.unrealizedPnl)} tone={observation.ledger.unrealizedPnl >= 0 ? "positive" : "negative"} />}
+                <MetricCard label="Days observed" value={String(observation.ledger?.daysLive ?? 0)} />
+                {observation.ledger && <MetricCard label={observation.ledger.source === "persistent" ? "Ledger P&L" : "Estimated P&L"} value={usd(observation.ledger.unrealizedPnl)} tone={observation.ledger.unrealizedPnl >= 0 ? "positive" : "negative"} />}
               </div>
 
               <div className="mt-3">
@@ -312,13 +319,13 @@ export default async function PaperTradingPage() {
                   <div className="text-[11px] tracking-wider text-ink-soft">Recent signal</div>
                   <p className="mt-2 text-[14px] leading-relaxed text-ink">{observation.recentSignal}</p>
                   <p className="mt-3 text-[12px] leading-relaxed text-ink-muted">
-                    Observation uses next-open fills, {result.assumptions.slippageBps} bps slippage, and {usd(result.assumptions.feePerTrade)} per trade. No live order execution or real orders are active.
+                    The historical backtest models next-open fills, {result.assumptions.slippageBps} bps slippage, and {usd(result.assumptions.feePerTrade)} per trade. No live order execution or real orders are active.
                   </p>
                   {observation.ledger && (
                     <div className="mt-4 rounded-lg border border-line bg-ink/[0.035] p-3 text-[12px] leading-relaxed text-ink-muted">
-                      <div className="text-[10.5px] text-ink-soft">Local paper ledger</div>
+                      <div className="text-[10.5px] text-ink-soft">{ledgerStatusLabel(observation.ledger.source)}</div>
                       <p className="mt-2">
-                        Logged {observation.ledger.entryDate} at {usd(observation.ledger.entryPrice)}. Current mark is {usd(observation.ledger.currentPrice)} as of {observation.ledger.currentDate}; {observation.ledger.note}
+                        Entry {observation.ledger.entryDate} at {usd(observation.ledger.entryPrice)}. Mark {usd(observation.ledger.currentPrice)} as of {observation.ledger.currentDate}. {observation.ledger.note}
                       </p>
                     </div>
                   )}
@@ -453,7 +460,8 @@ function buildDeskSnapshot(observations: PaperObservation[], totalAllocatedCapit
   return {
     bookPnl,
     bookReturn,
-    bookReturnLabel: pct(bookReturn),
+    persisted: live.length > 0 && live.every((item) => item.ledger?.source === "persistent"),
+    bookReturnLabel: live.length ? pct(bookReturn) : "—",
     bookValue: 100_000 + bookPnl,
     topWinner: ranked[0] ?? null,
     weakest: ranked[ranked.length - 1] ?? null,
@@ -465,7 +473,7 @@ function ledgerPnl(observation: PaperObservation, fallbackCapital = 20_000): num
 }
 
 function ledgerStatusLabel(source: NonNullable<PaperObservation["ledger"]>["source"]): string {
-  return source === "persistent" ? "ledger tracked" : source === "ephemeral" ? "new ledger" : "session estimate";
+  return source === "persistent" ? "ledger tracked" : source === "ephemeral" ? "temporary estimate" : "session estimate";
 }
 
 type DeskPillTone = "green" | "cyan" | "blue" | "amber";

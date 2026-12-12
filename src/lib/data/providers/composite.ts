@@ -27,15 +27,17 @@ interface ProviderAttempt {
 export async function fetchHistoricalPricesComposite(
   symbol: string,
   range: PriceRange,
+  signal?: AbortSignal,
 ): Promise<HistoricalPriceResult> {
   const attempts: ProviderAttempt[] = [
-    { name: "yahoo",        enabled: true,                                       call: () => fetchYahooHistoricalPrices(symbol, range) },
-    { name: "polygon",      enabled: Boolean(process.env.POLYGON_API_KEY),       call: () => fetchPolygonHistoricalPrices(symbol, range) },
-    { name: "alphaVantage", enabled: Boolean(process.env.ALPHA_VANTAGE_API_KEY), call: () => fetchAlphaVantageHistoricalPrices(symbol, range) },
+    { name: "yahoo",        enabled: true,                                       call: () => fetchYahooHistoricalPrices(symbol, range, signal) },
+    { name: "polygon",      enabled: Boolean(process.env.POLYGON_API_KEY),       call: () => fetchPolygonHistoricalPrices(symbol, range, signal) },
+    { name: "alphaVantage", enabled: Boolean(process.env.ALPHA_VANTAGE_API_KEY), call: () => fetchAlphaVantageHistoricalPrices(symbol, range, signal) },
   ];
 
   const reasons: Array<{ name: string; error?: string; skipped?: boolean }> = [];
   for (const attempt of attempts) {
+    signal?.throwIfAborted();
     if (!attempt.enabled) {
       reasons.push({ name: attempt.name, skipped: true });
       continue;
@@ -52,6 +54,7 @@ export async function fetchHistoricalPricesComposite(
       log.info("provider hit", { symbol, range, provider: attempt.name, rows: result.prices.length });
       return result;
     } catch (error) {
+      signal?.throwIfAborted();
       const message = error instanceof Error ? error.message : String(error);
       reasons.push({ name: attempt.name, error: message });
       log.warn("provider failed, falling through", { symbol, range, provider: attempt.name, error: message });

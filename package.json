@@ -5,15 +5,19 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "postbuild": "node scripts/package-standalone.mjs",
+    "release:check": "node scripts/check-release.mjs",
+    "release:smoke": "node scripts/smoke-standalone.mjs",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint src --ext .js,.jsx,.ts,.tsx",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "fixture:refresh": "node scripts/build-fixture.mjs",
     "fundamentals:refresh": "node scripts/build-fundamentals-fixture.mjs",
     "research:refresh": "node scripts/build-research-snapshot.mjs",
     "events:refresh": "node scripts/build-event-snapshot.mjs",
-    "events:forecast": "EVENTS_WRITE_LEDGER=1 vitest run src/lib/events/ledger.generate.test.ts"
+    "events:forecast": "EVENTS_WRITE_LEDGER=1 vitest run src/lib/events/ledger.generate.test.ts",
+    "release:browser": "node scripts/smoke-browser.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -40,6 +44,7 @@
     "eslint": "^8.57.1",
     "eslint-config-next": "15.5.29",
     "jsdom": "^29.1.1",
+    "playwright-core": "1.61.1",
     "postcss": "8.5.32",
     "tailwindcss": "^3.4.4",
     "typescript": "^5.4.5",

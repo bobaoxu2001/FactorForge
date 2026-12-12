@@ -1,3 +1,4 @@
+import { PriceCoverage } from "@/components/research/MarketRegimeBanner";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
@@ -25,7 +26,7 @@ const TIER_STYLES: Record<PickTier, string> = {
 };
 
 export default async function PicksPage() {
-  const { stockPicks, stockPickNote } = await getResearchDataset();
+  const { marketStress, stockPicks, stockPickNote } = await getResearchDataset();
   const { picks, coverage, regime, regimeNote, verdict, asOf } = stockPicks;
   const leaders = picks.slice(0, 6);
   const bench = picks.slice(6);
@@ -38,8 +39,10 @@ export default async function PicksPage() {
         subtitle={`Every scored universe name, ranked by a regime-aware blend of momentum, trend, stability, overheat balance, volume confirmation, multi-strategy evidence, and valuation/quality fundamentals. The scores are deterministic; the AI writes the reading on top. Relative evidence only — no price targets, no broker, not investment advice.`}
       />
 
+      <PriceCoverage report={marketStress} />
+
       <PlainEnglish>
-        This page answers &ldquo;which stocks look most promising right now, according to the model?&rdquo; — and shows the
+        This page answers &ldquo;which stocks look most promising on this snapshot, according to the model?&rdquo; — and shows the
         receipts. Each name gets eight sub-scores: six technical ones (how strongly it&apos;s been rising, whether the
         long-term trend agrees, how calm it trades, whether it&apos;s already overheated, whether volume confirms, and how
         many independent strategies hold it) plus two fundamental ones — <strong>value</strong> (is the price cheap
@@ -58,7 +61,7 @@ export default async function PicksPage() {
             <h2 className="mt-1 text-[20px] font-semibold text-ink">Cross-sectional rank · {regime} regime</h2>
             <p className="mt-2 max-w-3xl text-[13px] leading-relaxed text-ink-muted">{verdict}</p>
           </div>
-          <div className="text-right text-[12px] text-ink-muted">As of<br /><span className="num text-ink">{asOf.slice(0, 10)}</span></div>
+          <div className="text-right text-[12px] text-ink-muted">Screen generated<br /><span className="num text-ink">{asOf.slice(0, 10)}</span></div>
         </div>
 
         <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">

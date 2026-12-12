@@ -1,3 +1,4 @@
+import { PriceCoverage } from "@/components/research/MarketRegimeBanner";
 import type { Metadata } from "next";
 import Link from "next/link";
 import MetricCard from "@/components/cards/MetricCard";
@@ -14,12 +15,12 @@ export const revalidate = 3600;
 export const metadata: Metadata = {
   title: "Multi-Strategy Consensus",
   description:
-    "Which names are held by more than one independent strategy right now — cross-strategy agreement as a research overlay. No broker, no live orders.",
+    "Which names are held by more than one independent strategy on the latest available bars — cross-strategy agreement as a research overlay. No broker, no live orders.",
 };
 
 export default async function ConsensusPage() {
-  const { signalConsensus } = await getResearchDataset();
-  const { picks, consensusCount, strategyCount, symbolsScanned, topPick, asOf, verdict } = signalConsensus;
+  const { marketStress, signalConsensus } = await getResearchDataset();
+  const { picks, consensusCount, strategyCount, symbolsScanned, topPick, verdict } = signalConsensus;
   const resonance = picks.filter((p) => p.resonance);
   const singles = picks.filter((p) => !p.resonance);
 
@@ -28,8 +29,10 @@ export default async function ConsensusPage() {
       <PageHeader
         eyebrow="L4 Multi-Strategy Consensus"
         title="Signal Resonance"
-        subtitle={`The platform runs ${strategyCount} structurally different strategies across ${symbolsScanned} symbols. This page pivots that grid to one question: which names are held by more than one independent strategy right now? No broker, no live orders — this is a research overlay.`}
+        subtitle={`The platform runs ${strategyCount} structurally different strategies across ${symbolsScanned} symbols. This page pivots that grid to one question: which names are held by more than one independent strategy on the latest available bars? No broker, no live orders — this is a research overlay.`}
       />
+
+      <PriceCoverage report={marketStress} />
 
       <PlainEnglish>
         Different trading strategies look for different things. When several of them — built on totally different
@@ -53,7 +56,7 @@ export default async function ConsensusPage() {
             <h2 className="mt-1 text-[20px] font-semibold text-ink">Cross-strategy agreement</h2>
             <p className="mt-2 max-w-3xl text-[13px] leading-relaxed text-ink-muted">{verdict}</p>
           </div>
-          <div className="text-right text-[12px] text-ink-muted">As of<br /><span className="num text-ink">{asOf}</span></div>
+          <div className="text-right text-[12px] text-ink-muted">Latest observed bar<br /><span className="num text-ink">{marketStress.asOf ?? "—"}</span></div>
         </div>
 
         <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">

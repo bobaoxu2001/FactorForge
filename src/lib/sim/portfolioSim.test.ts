@@ -316,3 +316,14 @@ describe("portfolioSim — summarizeSectorExposure", () => {
     expect(exposure).toEqual([{ sector: "Other", marketValue: 500, weight: 1 }]);
   });
 });
+
+describe("portfolioSim — invalid marks", () => {
+  it.each([0, -1, Infinity, NaN])("excludes a missing or unusable price (%s) from ranked returns", (price) => {
+    let state = expectOk(buy(fresh(10_000), "AAPL", 10, 100, 1));
+    state = expectOk(buy(state, "MSFT", 5, 200, 2));
+    const snap = snapshot(state, { AAPL: price, MSFT: 150 });
+    expect(snap.totalValue).toBe(9750);
+    expect(snap.positions[0]).toMatchObject({ symbol: "AAPL", markedAtCost: true, lastPrice: 100 });
+    expect(summarizePositions(snap)).toMatchObject({ winners: 0, losers: 1, bestPosition: { symbol: "MSFT" } });
+  });
+});

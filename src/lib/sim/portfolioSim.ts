@@ -25,6 +25,8 @@ export interface SimTrade {
   price: number;
   /** Cash balance immediately after the fill. */
   cashAfter: number;
+  /** Displayed source and bar date at the time of the fill. Legacy logs lack this field. */
+  quoteLabel?: string;
   /** Realized P&L booked by this fill (0 for buys). */
   realized: number;
 }
@@ -40,6 +42,8 @@ export interface SimState {
 }
 
 export interface PositionSnapshot extends SimPosition {
+  /** Estimated value only. Exclude these rows when comparing gains. */
+  markedAtCost: boolean;
   lastPrice: number;
   costBasis: number;
   marketValue: number;
@@ -65,9 +69,9 @@ export interface SimSnapshot {
 export interface SimPositionSummary {
   /** Number of open positions. */
   count: number;
-  /** Positions with unrealized P&L >= 0. */
+  /** Quoted positions with unrealized P&L >= 0. */
   winners: number;
-  /** Positions with unrealized P&L < 0. */
+  /** Quoted positions with unrealized P&L < 0. */
   losers: number;
   /** Largest single-position weight (0–1) — a simple concentration read. */
   topWeight: number;
@@ -148,7 +152,7 @@ function makeId(now: number): string {
 function validateOrder(symbolRaw: string, shares: number, price: number): { symbol: string } | { reason: string } {
   const symbol = symbolRaw.trim().toUpperCase();
   if (!symbol) return { reason: "Pick a symbol first." };
-  if (!Number.isInteger(shares) || shares <= 0) return { reason: "Enter a whole number of shares." };
+  if (!Number.isSafeInteger(shares) || shares <= 0) return { reason: "Enter a whole number of shares." };
   if (!Number.isFinite(price) || price <= 0) return { reason: "No price available for this symbol yet." };
   return { symbol };
 }
@@ -216,12 +220,15 @@ export function sell(
  */
 export function snapshot(state: SimState, latestPrices: Record<string, number>): SimSnapshot {
   const priced = state.positions.map((p) => {
-    const lastPrice = latestPrices[p.symbol] ?? p.avgCost;
+    const quote = latestPrices[p.symbol];
+    const markedAtCost = !Number.isFinite(quote) || quote <= 0;
+    const lastPrice = markedAtCost ? p.avgCost : quote;
     const costBasis = p.shares * p.avgCost;
     const marketValue = p.shares * lastPrice;
     const unrealizedPnl = marketValue - costBasis;
     return {
       ...p,
+      markedAtCost,
       lastPrice,
       costBasis,
       marketValue,
@@ -260,23 +267,24 @@ export function snapshot(state: SimState, latestPrices: Record<string, number>):
  */
 export function summarizePositions(snap: SimSnapshot): SimPositionSummary {
   const positions = snap.positions;
-  const winners = positions.filter((position) => position.unrealizedPnl >= 0).length;
+  const quoted = positions.filter((position) => !position.markedAtCost);
+  const winners = quoted.filter((position) => position.unrealizedPnl >= 0).length;
   const top = positions.reduce<PositionSnapshot | null>(
     (best, position) => (best === null || position.marketValue > best.marketValue ? position : best),
     null,
   );
-  const bestPosition = positions.reduce<PositionSnapshot | null>(
+  const bestPosition = quoted.reduce<PositionSnapshot | null>(
     (best, position) => (best === null || position.unrealizedPct > best.unrealizedPct ? position : best),
     null,
   );
-  const worstPosition = positions.reduce<PositionSnapshot | null>(
+  const worstPosition = quoted.reduce<PositionSnapshot | null>(
     (worst, position) => (worst === null || position.unrealizedPct < worst.unrealizedPct ? position : worst),
     null,
   );
   return {
     count: positions.length,
     winners,
-    losers: positions.length - winners,
+    losers: quoted.length - winners,
     topWeight: top?.weight ?? 0,
     topSymbol: top?.symbol ?? null,
     bestPosition,

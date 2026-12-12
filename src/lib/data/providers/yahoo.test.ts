@@ -47,4 +47,26 @@ describe("fetchYahooHistoricalPrices", () => {
       adjustmentRatio: 0.5,
     });
   });
+
+  it("never fills gaps in adjusted prices with raw closes or counts a duplicate day twice", async () => {
+    const timestamp = Array.from({ length: 45 }, (_, i) => Date.UTC(2024, 0, i + 1) / 1000);
+    timestamp[0] = timestamp[1];
+    const price = timestamp.map(() => 100);
+    const adjclose: Array<number | null> = timestamp.map(() => 50);
+    adjclose[2] = null;
+    adjclose[3] = 0;
+    adjclose[4] = -2;
+    vi.stubGlobal("fetch", vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ chart: { result: [{
+        timestamp, indicators: {
+          quote: [{ open: price, high: price, low: price, close: price, volume: price }],
+          adjclose: [{ adjclose }],
+        },
+      }] } }),
+    })));
+    const result = await fetchYahooHistoricalPrices("AAPL", "1y");
+    expect(result.quality.rows).toBe(41);
+    expect(result.prices.every((p) => p.close === 50)).toBe(true);
+  });
 });

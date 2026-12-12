@@ -14,8 +14,8 @@
  *
  * Failure handling: a symbol that fails keeps its previous rows, is marked
  * "carried-over" in the manifest, and the app labels it stale. The run exits
- * non-zero only when a benchmark (SPY, QQQ, ^IXIC, BTC-USD) cannot be priced,
- * because every abnormal-return calculation depends on those.
+ * non-zero before replacing any file if a benchmark (including equal-weight
+ * RSP) cannot be priced, because the event comparisons depend on them.
  *
  * Incomplete bars are dropped: crypto rows dated today (UTC) and equity rows
  * dated today in the exchange time zone before that session has closed.
@@ -34,7 +34,6 @@ const ROOT = process.cwd();
 const OUT_DIR = path.join(ROOT, "src", "__fixtures__", "events");
 const CONFIG = path.join(ROOT, "src", "data", "events", "instruments.json");
 const RANGE = "3y";
-const REQUIRED = new Set(["SPY", "QQQ", "^IXIC", "BTC-USD"]);
 const UA = { "user-agent": "Mozilla/5.0 (factorforge event snapshot)" };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const round = (value) => Number(value.toFixed(4));
@@ -44,7 +43,7 @@ function localDate(epochSeconds, timeZone) {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(epochSeconds * 1000));
 }
 
-async function fetchChart(symbol, now) {
+async function fetchChart({ symbol, kind }, now) {
   const url =
     `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}` +
     `?range=${RANGE}&interval=1d&events=div%2Csplits&includeAdjustedClose=true`;
@@ -56,26 +55,35 @@ async function fetchChart(symbol, now) {
   const adj = result?.indicators?.adjclose?.[0]?.adjclose ?? [];
   const ts = result?.timestamp ?? [];
   if (!result || !quote || ts.length === 0) throw new Error("empty chart");
-  const timeZone = result.meta?.exchangeTimezoneName ?? "UTC";
-  const sessionEnd = result.meta?.currentTradingPeriod?.regular?.end ?? null;
+  if (result.meta?.symbol && result.meta.symbol !== symbol) throw new Error("wrong chart symbol");
+  const isCrypto = kind === "crypto" || result.meta?.instrumentType === "CRYPTOCURRENCY";
+  if (!adj.length && !isCrypto && kind !== "index") throw new Error("missing adjusted closes");
+  const timeZone = isCrypto ? "UTC" : (result.meta?.exchangeTimezoneName ?? "America/New_York");
+  const sessionEnd = result.meta?.currentTradingPeriod?.regular?.end;
   const today = localDate(Math.floor(now.getTime() / 1000), timeZone);
-  const sessionOpen = sessionEnd !== null && now.getTime() / 1000 < sessionEnd;
-  const isCrypto = result.meta?.instrumentType === "CRYPTOCURRENCY";
+  const sessionComplete = !isCrypto && Number.isFinite(sessionEnd) &&
+    now.getTime() / 1000 >= sessionEnd && localDate(sessionEnd, timeZone) === today;
 
   const rows = [];
   let missing = 0;
   ts.forEach((t, i) => {
+    if (!Number.isFinite(t) || t > now.getTime() / 1000) throw new Error("invalid or future chart timestamp");
     const date = localDate(t, timeZone);
-    if (date === today && (isCrypto || sessionOpen)) return; // incomplete bar
+    if (date === today && !sessionComplete) return;
     const close = quote.close?.[i];
-    const adjclose = adj[i] ?? close;
+    const adjclose = adj.length ? adj[i] : close;
     const volume = quote.volume?.[i] ?? 0;
-    if (typeof close !== "number" || !Number.isFinite(close) || typeof adjclose !== "number") {
+    if (!Number.isFinite(close) || !Number.isFinite(adjclose) || round(close) <= 0 || round(adjclose) <= 0) {
       missing += 1;
       return;
     }
+    if (!Number.isFinite(volume) || volume < 0) throw new Error("invalid chart volume");
+    if (rows.length && date <= rows.at(-1)[0]) throw new Error("duplicate or unordered chart dates");
     rows.push([date, round(close), round(adjclose), volume]);
   });
+  if (!rows.length) throw new Error("no usable completed bars");
+  const age = (Date.parse(today) - Date.parse(rows.at(-1)[0])) / 86_400_000;
+  if (age > (isCrypto ? 1 : 5)) throw new Error(`stale last completed bar ${rows.at(-1)[0]}`);
   return {
     symbol,
     provider: "Yahoo Finance chart API",
@@ -130,8 +138,9 @@ async function fetchFundamentals(symbol, { cookie, crumb }, asOf) {
 async function readPrevious(file) {
   try {
     return JSON.parse(await readFile(path.join(OUT_DIR, file), "utf8"));
-  } catch {
-    return null;
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
   }
 }
 
@@ -139,15 +148,25 @@ async function main() {
   const now = new Date();
   const builtAt = now.toISOString();
   const { instruments } = JSON.parse(await readFile(CONFIG, "utf8"));
-  const previousPrices = (await readPrevious("prices.json"))?.prices ?? {};
+  const prior = await readPrevious("prices.json");
+  if (prior?.retrievedAt && Date.parse(prior.retrievedAt) > now.getTime()) throw new Error("retrieval clock moved backwards");
+  const previousPrices = prior?.prices ?? {};
   const previousFundamentals = (await readPrevious("fundamentals.json"))?.fundamentals ?? {};
   await mkdir(OUT_DIR, { recursive: true });
 
+  if (!instruments.length || new Set(instruments.map((row) => row.symbol)).size !== instruments.length) {
+    throw new Error("empty or duplicate event instrument list");
+  }
   const prices = {};
   const runLog = [];
-  for (const { symbol } of instruments) {
+  for (const instrument of instruments) {
+    const { symbol } = instrument;
     try {
-      const series = await fetchChart(symbol, now);
+      const series = await fetchChart(instrument, now);
+      const previousLast = previousPrices[symbol]?.rows.at(-1)?.[0];
+      if (previousLast && series.rows.at(-1)[0] < previousLast) {
+        throw new Error(`latest completed bar precedes the previous snapshot (${previousLast})`);
+      }
       prices[symbol] = { ...series, retrievedAt: builtAt };
       runLog.push({ symbol, step: "prices", status: "ok", rows: series.rows.length, first: series.rows[0]?.[0] ?? null, last: series.rows.at(-1)?.[0] ?? null, missingCloses: series.missingCloses });
       console.log(`  ${symbol.padEnd(8)} ${series.rows.length} rows → ${series.rows.at(-1)?.[0]}`);
@@ -164,13 +183,24 @@ async function main() {
     await sleep(200);
   }
 
+  // Root instruments are benchmarks themselves. Include referenced benchmarks
+  // too, so a missing instrument definition cannot silently disable a check.
+  const required = new Set(instruments.map(({ symbol, benchmark }) => benchmark ?? symbol));
+  const missingRequired = [...required].filter((s) => !runLog.some((r) => r.symbol === s && r.status === "ok"));
+  if (missingRequired.length) {
+    throw new Error(`[events] benchmark(s) unavailable: ${missingRequired.join(", ")}. Previous snapshot preserved.`);
+  }
+
   const fundamentals = {};
   const equities = instruments.filter((i) => i.kind === "equity").map((i) => i.symbol);
   try {
     const session = await getCrumb();
     for (const symbol of equities) {
       try {
-        fundamentals[symbol] = await fetchFundamentals(symbol, session, builtAt.slice(0, 10));
+        const fields = await fetchFundamentals(symbol, session, builtAt.slice(0, 10));
+        if (!Object.values(fields).some(Number.isFinite)) throw new Error("quoteSummary contains no numeric fields");
+        if (fields.asOf < previousFundamentals[symbol]?.asOf) throw new Error("fundamentals date moved backwards");
+        fundamentals[symbol] = fields;
         runLog.push({ symbol, step: "fundamentals", status: "ok" });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -187,7 +217,6 @@ async function main() {
     }
   }
 
-  const missingRequired = [...REQUIRED].filter((s) => !runLog.some((r) => r.symbol === s && r.step === "prices" && r.status === "ok"));
   const manifest = {
     builtAt,
     builder: "scripts/build-event-snapshot.mjs",
@@ -203,7 +232,7 @@ async function main() {
       pricesFailed: runLog.filter((r) => r.step === "prices" && r.status === "failed").length,
       fundamentalsOk: runLog.filter((r) => r.step === "fundamentals" && r.status === "ok").length,
     },
-    status: missingRequired.length ? "failed" : runLog.some((r) => r.status !== "ok") ? "partial" : "ok",
+    status: runLog.some((r) => r.status !== "ok") ? "partial" : "ok",
     missingRequired,
     runLog,
   };
@@ -212,10 +241,6 @@ async function main() {
   await writeFile(path.join(OUT_DIR, "fundamentals.json"), JSON.stringify({ retrievedAt: builtAt, fundamentals }, null, 1) + "\n");
   await writeFile(path.join(OUT_DIR, "manifest.json"), JSON.stringify(manifest, null, 1) + "\n");
   console.log(`[events] ${manifest.status}: ${manifest.counts.pricesOk}/${instruments.length} priced, ${manifest.counts.fundamentalsOk}/${equities.length} fundamentals`);
-  if (missingRequired.length) {
-    console.error(`[events] benchmark(s) missing: ${missingRequired.join(", ")}`);
-    process.exit(1);
-  }
 }
 
 main().catch((error) => {

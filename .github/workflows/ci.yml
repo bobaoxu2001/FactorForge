@@ -44,3 +44,14 @@ jobs:
       # keyless clone.
       - name: Build
         run: npm run build
+
+      - name: Verify standalone release
+        run: npm run release:check
+
+      - name: Exercise packaged routes offline
+        run: npm run release:smoke
+
+      - name: Check desktop and mobile in Chrome
+        run: |
+          export CHROME_BIN="$(command -v google-chrome)"
+          npm run release:browser

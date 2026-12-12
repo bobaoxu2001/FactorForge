@@ -61,6 +61,20 @@ describe("scenario valuation", () => {
     expect(w.complete).toBe(true);
     expect(w.expectedReturn).toBeCloseTo(0.025, 12);
   });
+  it("normalizes a distribution within rounding tolerance and rejects invalid weights or returns", () => {
+    const rounded = weightScenarios([0.333, 0.333, 0.333].map((probability) => ({ impliedReturn: 0.1, probability })));
+    expect(rounded.expectedReturn).toBeCloseTo(0.1, 14);
+    expect(rounded.probabilitySum).toBeCloseTo(0.999, 14);
+    expect(weightScenarios([{ impliedReturn: 0.1, probability: 1.004 }]).expectedReturn).toBeNull();
+    expect(weightScenarios([{ impliedReturn: Infinity, probability: 1 }]).expectedReturn).toBeNull();
+  });
+  it("includes either rounding boundary and excludes distributions just beyond it", () => {
+    for (const [bear, complete] of [[0.295, true], [0.305, true], [0.29499, false], [0.30501, false]] as const) {
+      const weighted = weightScenarios([0.3, 0.4, bear].map((probability) => ({ probability, impliedReturn: 0.2 })));
+      expect(weighted.complete).toBe(complete);
+      if (complete) expect(weighted.expectedReturn).toBeCloseTo(0.2, 14);
+    }
+  });
 });
 
 describe("discountedCashFlow", () => {

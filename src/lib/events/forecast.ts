@@ -229,8 +229,8 @@ export interface ForecastScore {
   netDirectionalReturn: number | null;
 }
 
-/** Last bar on or before a date (benchmarks can miss dates the asset has). */
-function valueOnOrBefore(series: PriceSeries, date: string): number | null {
+/** Only a different trading calendar can justify a prior close, e.g. Friday for weekend crypto. */
+function benchmarkClose(series: PriceSeries, date: string, assetCalendar: PriceSeries["calendar"]): number | null {
   let lo = 0;
   let hi = series.dates.length - 1;
   let best = -1;
@@ -241,7 +241,10 @@ function valueOnOrBefore(series: PriceSeries, date: string): number | null {
       lo = mid + 1;
     } else hi = mid - 1;
   }
-  return best >= 0 ? series.adj[best] : null;
+  if (best < 0) return null;
+  if (series.dates[best] !== date && (series.calendar === assetCalendar || daysApart(series.dates[best], date) > MAX_STALE_DAYS)) return null;
+  const price = series.adj[best];
+  return Number.isFinite(price) && price > 0 ? price : null;
 }
 
 export function scoreForecast(
@@ -271,12 +274,12 @@ export function scoreForecast(
   const target = start + record.horizon;
   if (target > asset.dates.length - 1) {
     const remaining = target - (asset.dates.length - 1);
-    return { status: "pending", note: `Realizes after ${remaining} more bar${remaining === 1 ? "" : "s"}.`, ...blank, barsRemaining: remaining };
+    return { status: "pending", note: `Needs ${remaining} more bar${remaining === 1 ? "" : "s"}.`, ...blank, barsRemaining: remaining };
   }
   const targetDate = asset.dates[target];
   const realized = asset.adj[target] / asset.adj[start] - 1;
-  const b0 = bench ? valueOnOrBefore(bench, record.dataAsOf) : null;
-  const b1 = bench ? valueOnOrBefore(bench, targetDate) : null;
+  const b0 = bench ? benchmarkClose(bench, record.dataAsOf, asset.calendar) : null;
+  const b1 = bench ? benchmarkClose(bench, targetDate, asset.calendar) : null;
   const benchmarkReturn = b0 && b1 ? b1 / b0 - 1 : null;
   const excess = benchmarkReturn === null ? null : realized - benchmarkReturn;
   const relative = benchmarkReturn === null ? null : (1 + realized) / (1 + benchmarkReturn) - 1;
@@ -286,7 +289,7 @@ export function scoreForecast(
   const directional = p.direction === "ABSTAIN" ? null : p.direction === "UP" ? 1 : -1;
   return {
     status: "scored",
-    note: `Scored on the ${targetDate} close.`,
+    note: `Scored on the ${targetDate} close.${benchmarkReturn === null && (bench || p.relInterval) ? " Benchmark closes unavailable for this interval." : ""}`,
     targetDate,
     barsRemaining: 0,
     realized,

@@ -1,13 +1,25 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
-import { Newsreader, Public_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import AppShell from "@/components/layout/AppShell";
 import { SITE_URL } from "@/lib/config/site";
 
-// Self-hosted at build time by next/font, so the CSP's font-src 'self' still holds.
-const sans = Public_Sans({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
-// Next 14.2 ships no fallback metrics for Newsreader, so the fallback is declared rather than auto-adjusted.
-const serif = Newsreader({ subsets: ["latin"], weight: ["400", "500", "600"], style: ["normal", "italic"], variable: "--font-serif", display: "swap", adjustFontFallback: false, fallback: ["Georgia", "serif"] });
+const sans = localFont({
+  src: "./fonts/public-sans.woff2",
+  weight: "100 900",
+  variable: "--font-sans",
+  display: "swap",
+});
+const serif = localFont({
+  src: [
+    { path: "./fonts/newsreader.woff2", weight: "200 800", style: "normal" },
+    { path: "./fonts/newsreader-italic.woff2", weight: "200 800", style: "italic" },
+  ],
+  variable: "--font-serif",
+  display: "swap",
+  adjustFontFallback: false,
+  fallback: ["Georgia", "serif"],
+});
 
 const TITLE = "FactorForge — AI-Native Equity Research & Market Intelligence";
 const DESCRIPTION =
@@ -39,19 +51,15 @@ export const metadata: Metadata = {
     "open source",
     "Next.js",
   ],
-  alternates: { canonical: "/" },
+  alternates: { canonical: "./" },
   openGraph: {
     type: "website",
     siteName: "FactorForge",
-    title: TITLE,
-    description: DESCRIPTION,
-    url: SITE_URL,
+    url: "./",
     locale: "en_US",
   },
   twitter: {
     card: "summary_large_image",
-    title: TITLE,
-    description: DESCRIPTION,
   },
   // favicon.ico, icon.svg, apple-icon.png and opengraph-image.png are picked up
   // automatically from src/app via Next.js file-based metadata conventions.

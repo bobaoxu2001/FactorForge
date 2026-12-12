@@ -25,14 +25,14 @@ export interface EquityPoint {
   cash: number;
   positionValue: number;
   drawdown: number;
-  benchmarkEquity: number;
+  benchmarkEquity: number | null;
 }
 
 export interface BacktestMetrics {
   totalReturn: number;
   annualizedReturn: number;
-  benchmarkReturn: number;
-  excessReturn: number;
+  benchmarkReturn: number | null;
+  excessReturn: number | null;
   maxDrawdown: number;
   sharpe: number;
   winRate: number;
@@ -58,6 +58,8 @@ export interface BacktestAssumptions {
 
 export interface BacktestResult {
   symbol: string;
+  /** Older serialized results may omit the selected comparison series. */
+  benchmarkSymbol?: string;
   strategyId: string;
   strategyName: string;
   description: string;

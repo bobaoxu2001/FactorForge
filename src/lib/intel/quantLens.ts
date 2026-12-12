@@ -39,8 +39,8 @@ export interface StrategyRunSummary {
   name: string;
   type: string;
   totalReturn: number;
-  benchmarkReturn: number;
-  excessReturn: number;
+  benchmarkReturn: number | null;
+  excessReturn: number | null;
   sharpe: number;
   maxDrawdown: number;
   tradeCount: number;

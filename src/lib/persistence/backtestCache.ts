@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { BacktestResult } from "@/types/backtest";
 import type { HistoricalPriceResult } from "@/types/market";
+import { DAILY_RISK_FREE_RATE } from "@/lib/quant/metrics";
 import { getDb } from "./db";
 import { createLogger } from "@/lib/observability/logger";
 
@@ -52,26 +53,27 @@ export function resetCacheCounters(): void {
 export interface BacktestCacheKey {
   strategyId: string;
   market: HistoricalPriceResult;
-  benchmark: HistoricalPriceResult;
+  benchmark: HistoricalPriceResult | null;
 }
 
 export function buildBacktestCacheKey(key: BacktestCacheKey): { cacheKey: string; fingerprint: string } {
   const fingerprint = JSON.stringify({
+    engine: 3,
+    riskFreeRate: DAILY_RISK_FREE_RATE,
     s: key.strategyId,
     m: {
       sym: key.market.symbol,
-      rows: key.market.prices.length,
-      first: key.market.quality.firstDate,
-      last: key.market.quality.lastDate,
+      bars: createHash("sha256").update(JSON.stringify(key.market.prices)).digest("hex"),
+      provider: key.market.provider,
+      message: key.market.message,
       fb: key.market.isFallback,
       adj: key.market.quality.adjusted,
     },
-    b: {
+    b: key.benchmark ? {
       sym: key.benchmark.symbol,
-      rows: key.benchmark.prices.length,
-      last: key.benchmark.quality.lastDate,
+      closes: createHash("sha256").update(JSON.stringify(key.benchmark.prices.map(({ date, close }) => [date, close]))).digest("hex"),
       fb: key.benchmark.isFallback,
-    },
+    } : null,
   });
   const hash = createHash("sha1").update(fingerprint).digest("hex").slice(0, 16);
   return {

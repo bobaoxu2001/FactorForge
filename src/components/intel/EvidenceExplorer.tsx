@@ -22,7 +22,13 @@ const STATUSES: VerificationStatus[] = ["verified", "partially-verified", "unver
  * its source. The user's own interview notes (stored in this browser) appear
  * alongside public evidence, clearly typed as user-primary research.
  */
-export default function EvidenceExplorer({ projectId, evidence, hypotheses, memoCitations, initialId }: Props) {
+export default function EvidenceExplorer(props: Props) {
+  // The App Router preserves client state when only ?id changes. A new citation
+  // must not inherit the previous selection or filters, including on Back.
+  return <EvidenceBrowser key={JSON.stringify([props.projectId, props.initialId])} {...props} />;
+}
+
+function EvidenceBrowser({ projectId, evidence, hypotheses, memoCitations, initialId }: Props) {
   const { state, ready, dispatch } = useWorkspace();
   const [query, setQuery] = useState("");
   const [origin, setOrigin] = useState<EvidenceOrigin | "all">("all");
@@ -59,22 +65,23 @@ export default function EvidenceExplorer({ projectId, evidence, hypotheses, memo
   );
 
   const all = useMemo(() => [...evidence, ...userEvidence], [evidence, userEvidence]);
-  const q = query.trim().toLowerCase();
+  const q = query.trim().toLowerCase().replace(/^\[([^\]]+)\]$/, "$1");
   const filtered = all.filter(
     (e) =>
       (origin === "all" || e.origin === origin) &&
       (status === "all" || e.status === status) &&
       (hyp === "all" || e.hypothesisIds.includes(hyp)) &&
-      (!q || `${e.id} ${e.subject} ${e.claim} ${e.tickers.join(" ")} ${e.source.publisher}`.toLowerCase().includes(q)),
+      (!q || `${e.id} ${e.subject} ${e.claim} ${e.excerpt ?? ""} ${e.tickers.join(" ")} ${e.source.publisher} ${e.source.title}`.toLowerCase().includes(q)),
   );
-  const selected = all.find((e) => e.id === selectedId) ?? filtered[0];
+  const missing = !!selectedId && selectedId === initialId && !all.some((e) => e.id === selectedId);
+  const selected = missing ? undefined : filtered.find((e) => e.id === selectedId) ?? filtered[0];
   const note = selected ? state.evidenceNotes[selected.id] ?? "" : "";
 
   const counts = (key: "origin" | "status", value: string) => all.filter((e) => e[key] === value).length;
 
   return (
     <div className="grid gap-4 xl:grid-cols-[0.95fr_1.05fr]">
-      <div className="space-y-3">
+      <div className="min-w-0 space-y-3">
         <div className="card space-y-2 p-3">
           <input
             value={query}
@@ -84,25 +91,31 @@ export default function EvidenceExplorer({ projectId, evidence, hypotheses, memo
             aria-label="Search evidence"
           />
           <div className="flex flex-wrap gap-2 text-[11.5px]">
-            <select aria-label="Origin" value={origin} onChange={(e) => setOrigin(e.target.value as EvidenceOrigin | "all")} className="h-8 rounded-lg border border-line bg-paper px-2 text-ink-muted">
+            <select aria-label="Origin" value={origin} onChange={(e) => setOrigin(e.target.value as EvidenceOrigin | "all")} className="h-8 max-w-full rounded-lg border border-line bg-paper px-2 text-ink-muted">
               <option value="all">All origins ({all.length})</option>
               {ORIGINS.map((o) => <option key={o} value={o}>{o} ({counts("origin", o)})</option>)}
             </select>
-            <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as VerificationStatus | "all")} className="h-8 rounded-lg border border-line bg-paper px-2 text-ink-muted">
+            <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as VerificationStatus | "all")} className="h-8 max-w-full rounded-lg border border-line bg-paper px-2 text-ink-muted">
               <option value="all">All statuses</option>
               {STATUSES.map((s) => <option key={s} value={s}>{s} ({counts("status", s)})</option>)}
             </select>
-            <select aria-label="Hypothesis" value={hyp} onChange={(e) => setHyp(e.target.value)} className="h-8 rounded-lg border border-line bg-paper px-2 text-ink-muted">
+            <select aria-label="Hypothesis" value={hyp} onChange={(e) => setHyp(e.target.value)} className="h-8 max-w-full rounded-lg border border-line bg-paper px-2 text-ink-muted">
               <option value="all">All hypotheses</option>
               {hypotheses.map((h) => <option key={h.id} value={h.id}>{h.id} {h.title}</option>)}
             </select>
           </div>
         </div>
-        <ul className="max-h-[640px] space-y-1.5 overflow-y-auto pr-1" aria-label="Evidence list">
+        <ul className="max-h-[45dvh] space-y-1.5 overflow-y-auto pr-1 [overflow-wrap:anywhere] xl:max-h-[640px]" aria-label="Evidence list">
           {filtered.map((e) => (
             <li key={e.id}>
               <button
-                onClick={() => setSelectedId(e.id)}
+                onClick={() => {
+                  setSelectedId(e.id);
+                  if (window.matchMedia?.("(max-width: 1279px)").matches) {
+                    document.getElementById("evidence-record")?.focus();
+                  }
+                }}
+                aria-pressed={selected?.id === e.id}
                 className={`w-full rounded-md border px-3 py-2 text-left transition-colors ${selected?.id === e.id ? "border-accent/45 bg-accent/[0.07]" : "border-line bg-ink/[0.02] hover:border-accent/25"}`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -118,12 +131,18 @@ export default function EvidenceExplorer({ projectId, evidence, hypotheses, memo
         </ul>
       </div>
 
+      <div id="evidence-record" tabIndex={-1} className="min-w-0 scroll-mt-28 rounded-lg [overflow-wrap:anywhere] xl:sticky xl:top-32 xl:self-start">
       {selected ? (
-        <article className="card space-y-3 p-4 xl:sticky xl:top-32 xl:self-start">
+        <article className="card space-y-3 p-4" aria-label={selected.id}>
           <div className="flex flex-wrap items-center gap-2">
             <span className="num text-[11px] text-accent">{selected.id}</span>
             <StatusChip status={selected.status} />
             <OriginChip origin={selected.origin} />
+            {selected.origin === "public-secondary" && (
+              <Link href={`/research/${projectId}/evidence?id=${encodeURIComponent(selected.id)}#evidence-record`} className="text-[12px] font-medium text-accent underline underline-offset-2">
+                Permalink
+              </Link>
+            )}
             <span className="chip border-line text-ink-muted">confidence: {selected.confidence}</span>
           </div>
           <div className="text-[11px] text-ink-soft">{selected.subject}</div>
@@ -177,8 +196,11 @@ export default function EvidenceExplorer({ projectId, evidence, hypotheses, memo
           </label>
         </article>
       ) : (
-        <div className="card grid place-items-center p-8 text-[12.5px] text-ink-soft">Select an evidence item.</div>
+        <div className="card grid place-items-center p-8 text-[12.5px] text-ink-soft" role="status">
+          {missing ? "This citation is unavailable in this edition or browser. Select an evidence item to continue." : "Select an evidence item."}
+        </div>
       )}
+      </div>
     </div>
   );
 }

@@ -10,6 +10,8 @@
  * rather than a static metric dump.
  */
 
+import { priceFreshness } from "@/lib/data/freshness";
+import { benchmarkReturnBetween } from "./benchmarkAlignment";
 import type { BacktestResult } from "@/types/backtest";
 import type { StrategyStressDiagnostics } from "@/lib/quant/marketStress";
 
@@ -33,9 +35,9 @@ export interface StrategyIntel {
   recentDecomposition: {
     windowLabel: string;
     strategyReturn: number;
-    benchmarkReturn: number;
-    marketComponent: number;
-    selectionComponent: number;
+    benchmarkReturn: number | null;
+    marketComponent: number | null;
+    selectionComponent: number | null;
   };
   benchmarkBehavior: { upCapture: number | null; downCapture: number | null; label: string };
   downsideRiskPriority: { score: number; label: string };
@@ -93,9 +95,10 @@ function benchmarkCapture(result: BacktestResult): { upCapture: number | null; d
   for (let i = 1; i < window.length; i++) {
     const prev = window[i - 1];
     const cur = window[i];
-    if (prev.equity <= 0 || prev.benchmarkEquity <= 0) continue;
+    if (prev.equity <= 0) continue;
     const s = cur.equity / prev.equity - 1;
-    const b = cur.benchmarkEquity / prev.benchmarkEquity - 1;
+    const b = benchmarkReturnBetween(prev.benchmarkEquity, cur.benchmarkEquity);
+    if (b === null) continue;
     if (b > 0) up.push({ s, b });
     else if (b < 0) down.push({ s, b });
   }
@@ -103,7 +106,7 @@ function benchmarkCapture(result: BacktestResult): { upCapture: number | null; d
   const downB = mean(down.map((x) => x.b));
   const upCapture = upB !== 0 && up.length ? mean(up.map((x) => x.s)) / upB : null;
   const downCapture = downB !== 0 && down.length ? mean(down.map((x) => x.s)) / downB : null;
-  let label = "Tracks benchmark";
+  let label = up.length || down.length ? "Tracks benchmark" : "Insufficient comparable returns";
   if (upCapture !== null && downCapture !== null) {
     if (downCapture < upCapture - 0.15) label = "Asymmetric — captures less downside";
     else if (downCapture > upCapture + 0.15) label = "Lags up, exposed down — review";
@@ -114,21 +117,21 @@ function benchmarkCapture(result: BacktestResult): { upCapture: number | null; d
 
 function recentDecomposition(result: BacktestResult) {
   const curve = result.equityCurve;
-  const w = Math.min(63, curve.length - 1);
+  const w = Math.max(0, Math.min(63, curve.length - 1));
   const windowLabel = `Last ~${w} sessions`;
-  if (w < 2) {
-    return { windowLabel, strategyReturn: 0, benchmarkReturn: 0, marketComponent: 0, selectionComponent: 0 };
+  if (w === 0) {
+    return { windowLabel, strategyReturn: 0, benchmarkReturn: null, marketComponent: null, selectionComponent: null };
   }
   const start = curve[curve.length - 1 - w];
   const end = curve[curve.length - 1];
   const strategyReturn = start.equity > 0 ? end.equity / start.equity - 1 : 0;
-  const benchmarkReturn = start.benchmarkEquity > 0 ? end.benchmarkEquity / start.benchmarkEquity - 1 : 0;
+  const benchmarkReturn = benchmarkReturnBetween(start.benchmarkEquity, end.benchmarkEquity);
   return {
     windowLabel,
     strategyReturn,
     benchmarkReturn,
     marketComponent: benchmarkReturn,
-    selectionComponent: strategyReturn - benchmarkReturn,
+    selectionComponent: benchmarkReturn === null ? null : strategyReturn - benchmarkReturn,
   };
 }
 
@@ -149,10 +152,10 @@ export function buildStrategyIntel(params: {
   const affinity = REGIME_AFFINITY[result.type]?.[regimeKey] ?? 0.5;
   const recentRel = diagnostics?.recentReturnVsBenchmark ?? m.excessReturn;
   const regimeFitScore = Math.round(
-    clamp(affinity * 70 + (recentRel > 0 ? 16 : 0) + (stressAdjustedScore >= baseScore ? 14 : 4), 5, 98),
+    clamp(affinity * 70 + (recentRel !== null && recentRel > 0 ? 16 : 0) + (stressAdjustedScore >= baseScore ? 14 : 4), 5, 98),
   );
   const regimeFitLabel =
-    regimeFitScore >= 66 ? "Well-aligned with the current regime" : regimeFitScore >= 45 ? "Partial fit — mixed signals" : "Out of favor in this regime";
+    regimeFitScore >= 66 ? "Well-aligned with the sampled regime" : regimeFitScore >= 45 ? "Partial fit — mixed signals" : "Out of favor in this regime";
 
   // Regime sensitivity (how regime-dependent the outcome is)
   const sens = mean([diagnostics?.drawdownSensitivity ?? 50, diagnostics?.volatilitySensitivity ?? 50]);
@@ -201,10 +204,17 @@ export function buildStrategyIntel(params: {
   };
 
   // Freshness + data quality
-  const asOf = result.equityCurve[result.equityCurve.length - 1]?.date ?? result.dataStatus.updatedAt;
-  const updated = new Date(result.dataStatus.updatedAt).getTime();
-  const daysOld = Number.isFinite(updated) ? (Date.now() - updated) / 86_400_000 : NaN;
-  const freshLabel = !Number.isFinite(daysOld) ? "As of last bar" : daysOld <= 2 ? "Fresh" : daysOld <= 7 ? "Recent" : "Aging — re-fetch";
+  // Reloading an archived series changes the fetch time, never the age of its last price.
+  const now = new Date();
+  const date = result.equityCurve.at(-1)?.date;
+  const stamp = date ? Date.parse(date) : NaN;
+  const lastBar = !result.dataStatus.isFallback && date && Number.isFinite(stamp)
+    && new Date(stamp).toISOString().slice(0, 10) === date && date <= now.toISOString().slice(0, 10)
+    ? date : null;
+  const { ageDays, stale } = priceFreshness(lastBar, now);
+  const freshLabel = result.dataStatus.isFallback ? "Synthetic demo"
+    : !lastBar ? "Bar date unavailable"
+    : stale ? "Stale" : ageDays <= 2 ? "Fresh" : "Recent";
   const dataQuality = {
     label: result.dataStatus.isFallback ? "Fallback / demo data" : result.dataStatus.adjusted ? "Adjusted real data" : "Raw real data",
     score: result.dataStatus.isFallback ? 40 : result.dataStatus.adjusted ? 95 : 80,
@@ -249,7 +259,7 @@ export function buildStrategyIntel(params: {
     benchmarkBehavior: benchmarkCapture(result),
     downsideRiskPriority,
     confidence,
-    modelFreshness: { label: freshLabel, asOf },
+    modelFreshness: { label: freshLabel, asOf: lastBar ?? "—" },
     dataQuality,
     currentRiskState,
     suggestedResearchTest,

@@ -2,6 +2,7 @@ import type { BacktestAssumptions, BacktestResult, EquityPoint, StrategySignal, 
 import type { HistoricalPriceResult, MarketPrice } from "@/types/market";
 import type { StrategyDefinition } from "@/types/strategy";
 import { addDrawdown } from "./indicators";
+import { alignBenchmarkEquity } from "./benchmarkAlignment";
 import { calculateMetrics } from "./metrics";
 
 export interface BacktestConfig {
@@ -23,7 +24,7 @@ interface SignalPlan {
 export function runLongOnlyBacktest(
   definition: StrategyDefinition,
   market: HistoricalPriceResult,
-  benchmark: HistoricalPriceResult,
+  benchmark: HistoricalPriceResult | null,
   signalPlans: SignalPlan[],
   config: BacktestConfig = {},
 ): BacktestResult {
@@ -52,6 +53,7 @@ export function runLongOnlyBacktest(
   let entryPrice = 0;
   let entryDate = "";
   let entryFee = 0;
+  let entrySlippage = 0;
   let highWater = 0;
   let holdingDays = 0;
   // Stop or trailing stop breached on the last completed close; fills at the next open.
@@ -59,18 +61,11 @@ export function runLongOnlyBacktest(
   const trades: Trade[] = [];
   const signals: StrategySignal[] = [];
   const rawCurve: Omit<EquityPoint, "drawdown">[] = [];
-  const benchmarkStart = benchmark.prices[0]?.close ?? 1;
-  const benchmarkByDate = new Map<string, number>();
-  benchmark.prices.forEach((item) => benchmarkByDate.set(item.date, item.close));
+  const benchmarkEquity = alignBenchmarkEquity(market.prices.map((bar) => bar.date), benchmark?.prices ?? [], initialCapital);
 
   market.prices.forEach((price, index) => {
     const previousPlan = index > 0 ? signalPlans[index - 1] ?? { buy: false, reason: "no signal" } : { buy: false, reason: "no signal" };
     const previousPrice = market.prices[index - 1];
-    // Prefer an exact date match for the benchmark close. If the benchmark
-    // calendar has a gap on this date (holiday mismatch, late listing), fall
-    // back to the positional close — approximate, but bounded to the same index
-    // window so the benchmark equity can't run away from the strategy's timeline.
-    const benchmarkPrice = benchmarkByDate.get(price.date) ?? benchmark.prices[Math.min(index, benchmark.prices.length - 1)]?.close ?? benchmarkStart;
 
     if (shares > 0) {
       holdingDays += 1;
@@ -96,9 +91,9 @@ export function runLongOnlyBacktest(
           exitPrice,
           shares,
           fees,
-          slippage: Math.abs(baseExitPrice - exitPrice) * shares,
+          slippage: entrySlippage + Math.abs(baseExitPrice - exitPrice) * shares,
           pnl,
-          returnPct: pnl / (shares * entryPrice + fees),
+          returnPct: pnl / (shares * entryPrice + entryFee),
           holdingDays,
           exitReason,
         });
@@ -126,6 +121,7 @@ export function runLongOnlyBacktest(
         entryPrice = entryExecutionPrice;
         entryDate = price.date;
         entryFee = feePerTrade;
+        entrySlippage = Math.abs(entryExecutionPrice - price.open) * shares;
         highWater = price.close;
         holdingDays = 0;
         pendingStop = checkStops(price.close, entryPrice, highWater, stopLossPct, trailingStopPct);
@@ -141,7 +137,7 @@ export function runLongOnlyBacktest(
       equity: cash + positionValue,
       cash,
       positionValue,
-      benchmarkEquity: initialCapital * (benchmarkPrice / benchmarkStart),
+      benchmarkEquity: benchmarkEquity[index],
     });
   });
 
@@ -150,8 +146,12 @@ export function runLongOnlyBacktest(
   const metrics = calculateMetrics(equityCurve, trades, lastSignalDate);
   const riskFlags = buildRiskFlags(metrics, market, definition);
 
+  if (metrics.benchmarkReturn === null) riskFlags.push("Benchmark history does not cover the full strategy window");
+  if (benchmark?.isFallback && !market.isFallback) riskFlags.push("Benchmark uses fallback/demo prices");
+
   return {
     symbol: market.symbol,
+    benchmarkSymbol: benchmark?.symbol,
     strategyId: definition.id,
     strategyName: definition.name,
     description: definition.description,

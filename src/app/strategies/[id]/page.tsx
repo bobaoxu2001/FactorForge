@@ -57,7 +57,7 @@ export default async function StrategyDetailPage({
   searchParams: searchParamsPromise,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ symbol?: string }>;
+  searchParams: Promise<{ symbol?: string | string[] }>;
 }) {
   const params = await paramsPromise;
   const searchParams = (await searchParamsPromise) ?? {};
@@ -71,8 +71,9 @@ export default async function StrategyDetailPage({
   const runs = runStrategyAcrossSymbols(definition, dataset.pricesBySymbol);
   if (runs.length === 0) notFound();
   const best = runs[0];
-  const requestedSymbol = searchParams.symbol?.toUpperCase();
+  const requestedSymbol = (Array.isArray(searchParams.symbol) ? searchParams.symbol[0] : searchParams.symbol)?.trim().replace(/^\$/, "").toUpperCase();
   const requested = requestedSymbol ? runs.find((r) => r.symbol === requestedSymbol) : undefined;
+  if (requestedSymbol && !requested) notFound();
   const active = requested ?? best;
   const result = active.result;
   const isDefaultSymbol = active.symbol === best.symbol;
@@ -85,7 +86,7 @@ export default async function StrategyDetailPage({
   // Stress diagnostics for the currently-viewed symbol (recomputed because the
   // user can switch off the showcase pick). Base score uses the same radar scorer.
   const stressDiagnostics = buildStrategyStressDiagnostics(result, dataset.marketStress, scoreBacktest(result));
-  const radarCandidate = dataset.radarCandidates.find((c) => c.result.strategyId === result.strategyId);
+  const radarCandidate = dataset.radarCandidates.find((c) => c.result.strategyId === result.strategyId && c.result.symbol === result.symbol);
   const strategyIntel = buildStrategyIntel({
     result,
     diagnostics: stressDiagnostics,
@@ -103,19 +104,19 @@ export default async function StrategyDetailPage({
 
   return (
     <div className="space-y-8">
-      <Link href="/strategies" className="inline-flex text-[12px] text-ink-muted transition-colors hover:text-ink">← Back to strategies</Link>
+      <Link href={`/strategies?symbol=${active.symbol}`} className="inline-flex text-[12px] text-ink-muted transition-colors hover:text-ink">← Compare strategies on {active.symbol}</Link>
       <div>
         <PageHeader
           eyebrow={`${result.type} · ${result.symbol}`}
           title={result.strategyName}
           subtitle={result.description}
         />
-        <div className="mt-4"><DataSourceStatus result={result.dataStatus} /></div>
+        <div className="mt-4"><DataSourceStatus result={dataset.pricesBySymbol[active.symbol]} /></div>
       </div>
 
       <PlainEnglish>
         In plain terms, this is {STRATEGY_TYPE_PLAIN[result.type] ?? "a rules-based strategy that buys and sells on fixed signals."}{" "}
-        The numbers below show how it would have done on real past prices for {result.symbol}. Hover any underlined
+        The numbers below show how it would have done on {result.dataStatus.isFallback ? "synthetic demo" : "historical"} prices for {result.symbol}. Hover any underlined
         label (like Sharpe or drawdown) for a one-line explanation.
       </PlainEnglish>
 
@@ -201,17 +202,16 @@ export default async function StrategyDetailPage({
         <MetricCard label="Benchmark" value={pct(result.metrics.benchmarkReturn)} termId="benchmark" />
         <MetricCard label="Excess" value={pct(result.metrics.excessReturn)} tone={signedTone(result.metrics.excessReturn)} />
         <MetricCard label="Max drawdown" value={pct(result.metrics.maxDrawdown)} termId="drawdown" />
-        <MetricCard label="Sharpe" value={num(result.metrics.sharpe)} termId="sharpe" />
-        <MetricCard label="Win rate" value={pctPlain(result.metrics.winRate)} termId="winrate" />
+        <MetricCard label="Sharpe" value={result.metrics.volatility > 0 ? num(result.metrics.sharpe) : "—"} termId="sharpe" />
+        <MetricCard label="Win rate" value={result.metrics.tradeCount ? pctPlain(result.metrics.winRate) : "—"} termId="winrate" />
         <MetricCard label="Trades" value={String(result.metrics.tradeCount)} />
         <MetricCard label="Profit factor" value={result.metrics.profitFactor === null ? "n/a" : num(result.metrics.profitFactor)} hint={result.metrics.profitFactor === null ? "no losing trades" : undefined} tone={result.metrics.profitFactor === null ? "default" : result.metrics.profitFactor >= 1 ? "positive" : "negative"} />
         <MetricCard label="Avg holding" value={`${num(result.metrics.averageHoldingDays, 0)}d`} />
       </section>
 
       <p className="-mt-3 text-[11.5px] leading-relaxed text-ink-soft">
-        Benchmark and excess are measured against a passive hold of {result.symbol} over the same window. A long-only,
-        risk-managed rule that trades infrequently is expected to trail a strong benchmark tape — the goal here is
-        risk-adjusted behavior (Sharpe, drawdown), not beating the index.
+        The benchmark tracks {result.benchmarkSymbol ?? "the comparison series"} over the strategy window, before costs.
+        The strategy includes modeled fees and slippage. Full-period comparisons require benchmark coverage at both ends of the window.
       </p>
 
       <StrategyIntelPanel intel={strategyIntel} />

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { CitedProse, OriginChip, ResolvedRefs, ThesisStatusChip, VerificationChip, When, pct, tone } from "@/components/events/EventUI";
 import { caseBySlug, instrument } from "@/data/events";
 import { caseMetadata } from "@/lib/events/caseMetadata";
+import { canTestWindow } from "@/lib/events/market";
 import { formatFigure } from "@/lib/events/figures";
 import type { VerificationState } from "@/lib/events/types";
 import { benchmarkSensitivity, caseAsOf, eventView, pricesThrough, resolveRefs, thesisViews, windowView } from "@/lib/events/view";
@@ -60,12 +61,12 @@ export default async function EventBriefPage({ params }: { params: Promise<{ slu
   const a = c.currentAssessment;
   const asOf = caseAsOf(c);
   const refs = (ids: string[]) => resolveRefs(c, ids, asOf);
-  const primary = eventView(c.primaryEventId);
+  const primary = eventView(c.primaryEventId, asOf);
   const theses = thesisViews().filter((t) => t.replay.thesis.caseId === c.id);
   const original = theses.find((t) => t.replay.thesis.id === a?.updatesThesisId) ?? theses[0];
   const through = pricesThrough();
   const cc = c.companyCases?.[0];
-  const allClaims = c.events.flatMap((e) => eventView(e.id)?.claims ?? []);
+  const allClaims = c.events.flatMap((e) => eventView(e.id, asOf)?.claims ?? []);
   const counts = ORDER.map((v) => [v, allClaims.filter((x) => x.verification === v).length] as const).filter(([, n]) => n > 0);
   const corrected = c.claims.filter((x) => x.corrections?.length).length;
   const unread = c.sources.filter((s) => s.retrieval !== "read");
@@ -165,7 +166,7 @@ export default async function EventBriefPage({ params }: { params: Promise<{ slu
           </div>
           <div>
             <dt className="inline">Prices through: </dt>
-            <dd className="num inline text-ink-muted">{through.equity}</dd>
+            <dd className="num inline text-ink-muted">US equities {through.equity ?? "—"}{views.some((v) => v.studies.some((s) => s.calendar === "crypto-utc")) && ` · crypto ${through.crypto ?? "—"}`}</dd>
           </div>
           {original && (
             <div className="inline-flex flex-wrap items-center gap-1">
@@ -202,13 +203,13 @@ export default async function EventBriefPage({ params }: { params: Promise<{ slu
             const differs = hasEw && Math.abs(v.day0TestsEqualWeight.significant - v.day0Tests.significant) > Math.max(2, v.day0Tests.expectedByChance * 2);
             return (
               <li key={v.spec.id}>
-                <span className="font-medium">{v.spec.label}:</span> {v.day0Tests.significant} of {v.day0Tests.run} moves beyond noise against each stock&apos;s own benchmark ({owns})
+                <span className="font-medium">{v.spec.label}:</span> {v.day0Tests.significant} of {v.day0Tests.run} moves beyond noise against each instrument&apos;s own benchmark ({owns})
                 {hasEw && (
                   <>
                     , {v.day0TestsEqualWeight.significant} of {v.day0TestsEqualWeight.run} against the equal-weight S&amp;P 500
                   </>
                 )}
-                ; about {v.day0Tests.expectedByChance.toFixed(1)} expected by chance. <span className={differs ? "font-medium text-amber-900" : "text-ink-muted"}>{differs ? "Benchmark-sensitive: the two comparisons disagree." : "The two comparisons broadly agree."}</span>
+                ; about {v.day0Tests.expectedByChance.toFixed(1)} expected by chance. {hasEw && <span className={differs ? "font-medium text-amber-900" : "text-ink-muted"}>{differs ? "Benchmark-sensitive: the two comparisons disagree." : "The two comparisons broadly agree."}</span>}
               </li>
             );
           })}
@@ -379,8 +380,8 @@ export default async function EventBriefPage({ params }: { params: Promise<{ slu
                     <tbody>
                       {groups.map((g) => {
                         const members = v.studies.filter((s) => s.benchmark && groupOf(s.symbol) === g);
-                        const own = members.map((s) => s.windows[0]).filter((w) => w?.abnormal != null);
-                        const ew = members.map((s) => v.equalWeight[s.symbol]?.windows[0]).filter((w) => w?.abnormal != null);
+                        const own = members.map((s) => s.windows[0]).filter(canTestWindow);
+                        const ew = members.map((s) => v.equalWeight[s.symbol]?.windows[0]).filter(canTestWindow);
                         const raw = mean(members.map((s) => s.windows[0]?.raw).filter((x): x is number => x != null));
                         const ownMean = mean(own.map((w) => w!.abnormal!));
                         const ewMean = mean(ew.map((w) => w!.abnormal!));

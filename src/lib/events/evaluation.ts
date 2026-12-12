@@ -27,8 +27,8 @@ import type { PriceSeries } from "./market";
  * (Bartlett-weighted), so dependence from volatility clustering is caught too.
  */
 
-export type Regime = "calm" | "normal" | "stressed";
-export const REGIMES: Regime[] = ["calm", "normal", "stressed"];
+export const REGIMES = ["calm", "normal", "stressed", "unclassified"] as const;
+export type Regime = (typeof REGIMES)[number];
 export const SIGNIFICANCE = 0.05;
 
 export interface WalkForwardSample {
@@ -205,8 +205,9 @@ export function regimeByDate(series: PriceSeries): Map<string, Regime> {
   });
   const out = new Map<string, Regime>();
   vol.forEach((v, i) => {
-    if (v === null || i < 270) return;
-    const hist = vol.slice(i - 250, i).filter((x): x is number => x !== null);
+    if (v === null) return;
+    const hist = vol.slice(Math.max(0, i - 250), i).filter((x): x is number => x !== null);
+    if (hist.length !== 250) return;
     const pct = hist.filter((x) => x < v).length / hist.length;
     out.set(series.dates[i + 1], pct > 2 / 3 ? "stressed" : pct < 1 / 3 ? "calm" : "normal");
   });
@@ -218,12 +219,12 @@ export function regimeByDate(series: PriceSeries): Map<string, Regime> {
 export function walkForward(
   asset: PriceSeries,
   bench: PriceSeries | null,
-  regimeSource: PriceSeries,
+  regimeSource: PriceSeries | null,
   horizon: Horizon,
   step = 5,
   until?: string,
 ): WalkForwardSample[] {
-  const regimes = regimeByDate(regimeSource);
+  const regimes = regimeSource && regimeByDate(regimeSource);
   const samples: WalkForwardSample[] = [];
   const last = until ? asset.dates.filter((d) => d <= until).length - 1 : asset.dates.length - 1;
   // Score only against data inside the evaluation window.
@@ -237,7 +238,7 @@ export function walkForward(
     if (score.status !== "scored") continue;
     const past = asset.adj.slice(Math.max(0, i - 250), i + 1);
     const drift = past.length > 1 ? Math.log(past.at(-1)! / past[0]) / (past.length - 1) : 0;
-    samples.push({ origin, regime: regimes.get(origin) ?? "normal", prediction, score, driftForecast: Math.exp(drift * horizon) - 1 });
+    samples.push({ origin, regime: regimes?.get(origin) ?? "unclassified", prediction, score, driftForecast: Math.exp(drift * horizon) - 1 });
   }
   return samples;
 }
