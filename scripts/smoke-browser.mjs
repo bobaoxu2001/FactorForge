@@ -95,7 +95,9 @@ async function checkViewport(base, viewport) {
       if (res) assert.equal(res.status(), 200, href);
     }
     await page.waitForURL(base + href);
-    await page.locator("h1").first().waitFor();
+    // The one-page brief hides the shared project heading and shows its own.
+    // Only a heading exposed to the reader should satisfy this assertion.
+    await page.getByRole("heading", { level: 1 }).first().waitFor();
     // Navigation supplies the local date in its first client effect. On small
     // screens this element stays hidden, so check attachment, not visibility.
     await page.locator("header.app-navigation .num").filter({ hasText: /\d{4}/ }).waitFor({ state: "attached" });

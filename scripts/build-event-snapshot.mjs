@@ -43,10 +43,15 @@ function localDate(epochSeconds, timeZone) {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(epochSeconds * 1000));
 }
 
-async function fetchChart({ symbol, kind }, now) {
+async function fetchChart({ symbol, kind }, now, tail = false) {
+  // A cached 3y response can lag the daily history at the UTC rollover.
+  const utcMidnight = Date.parse(now.toISOString().slice(0, 10)) / 1000;
+  const window = tail
+    ? `period1=${utcMidnight - 5 * 86400}&period2=${utcMidnight}`
+    : `range=${RANGE}`;
   const url =
     `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}` +
-    `?range=${RANGE}&interval=1d&events=div%2Csplits&includeAdjustedClose=true`;
+    `?${window}&interval=1d&events=div%2Csplits&includeAdjustedClose=true`;
   const response = await fetch(url, { headers: UA, dispatcher });
   if (!response.ok) throw new Error(`chart HTTP ${response.status}`);
   const payload = await response.json();
@@ -82,8 +87,24 @@ async function fetchChart({ symbol, kind }, now) {
     rows.push([date, round(close), round(adjclose), volume]);
   });
   if (!rows.length) throw new Error("no usable completed bars");
-  const age = (Date.parse(today) - Date.parse(rows.at(-1)[0])) / 86_400_000;
-  if (age > (isCrypto ? 1 : 5)) throw new Error(`stale last completed bar ${rows.at(-1)[0]}`);
+  const ageDays = () => (Date.parse(today) - Date.parse(rows.at(-1)[0])) / 86_400_000;
+  if (!tail && isCrypto && ageDays() === 2) {
+    // Append only an observed, completed, adjacent session. An inconsistent
+    // overlapping close is a vendor conflict and must block publication.
+    const recent = await fetchChart({ symbol, kind }, now, true);
+    const previous = rows.at(-1);
+    const overlap = recent.rows.findIndex(([day]) => day === previous[0]);
+    if (overlap < 0 || recent.rows[overlap][1] !== previous[1] || recent.rows[overlap][2] !== previous[2]) {
+      throw new Error("crypto histories disagree at the overlap");
+    }
+    const next = recent.rows[overlap + 1];
+    if (next && Date.parse(next[0]) - Date.parse(previous[0]) === 86_400_000) rows.push(next);
+  }
+  const age = ageDays();
+  // Before 06:00 UTC a just-ended crypto session can still be unpublished.
+  // Keep the real cutoff and flag the run as partial if both requests agree.
+  const delayed = isCrypto && age === 2 && now.getUTCHours() < 6;
+  if (!delayed && age > (isCrypto ? 1 : 5)) throw new Error(`stale last completed bar ${rows.at(-1)[0]}`);
   return {
     symbol,
     provider: "Yahoo Finance chart API",
@@ -93,6 +114,7 @@ async function fetchChart({ symbol, kind }, now) {
     currency: result.meta?.currency ?? null,
     columns: ["date", "close", "adjclose", "volume"],
     missingCloses: missing,
+    ...(delayed ? { publicationDelayed: true } : {}),
     rows,
   };
 }
@@ -168,7 +190,7 @@ async function main() {
         throw new Error(`latest completed bar precedes the previous snapshot (${previousLast})`);
       }
       prices[symbol] = { ...series, retrievedAt: builtAt };
-      runLog.push({ symbol, step: "prices", status: "ok", rows: series.rows.length, first: series.rows[0]?.[0] ?? null, last: series.rows.at(-1)?.[0] ?? null, missingCloses: series.missingCloses });
+      runLog.push({ symbol, step: "prices", status: "ok", rows: series.rows.length, first: series.rows[0]?.[0] ?? null, last: series.rows.at(-1)?.[0] ?? null, missingCloses: series.missingCloses, ...(series.publicationDelayed ? { publicationDelayed: true } : {}) });
       console.log(`  ${symbol.padEnd(8)} ${series.rows.length} rows → ${series.rows.at(-1)?.[0]}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -232,7 +254,7 @@ async function main() {
       pricesFailed: runLog.filter((r) => r.step === "prices" && r.status === "failed").length,
       fundamentalsOk: runLog.filter((r) => r.step === "fundamentals" && r.status === "ok").length,
     },
-    status: runLog.some((r) => r.status !== "ok") ? "partial" : "ok",
+    status: runLog.some((r) => r.status !== "ok" || r.publicationDelayed) ? "partial" : "ok",
     missingRequired,
     runLog,
   };

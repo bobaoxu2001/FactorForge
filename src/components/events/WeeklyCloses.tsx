@@ -188,7 +188,7 @@ export default function WeeklyCloses() {
       )}
       <footer className="space-y-1 border-t border-line pt-3 text-[12px] leading-relaxed text-ink-muted">
         <p>Select a trend to inspect six closing prices. Each line uses its own scale. Tickers link to Stock Analysis.</p>
-        <p>This static edition is separate from the older strategy data and paper ledger. It does not update either.</p>
+        <p>This static edition is separate from the strategy data and paper ledger. It does not update either.</p>
       </footer>
     </section>
   );

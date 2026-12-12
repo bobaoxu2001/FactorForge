@@ -175,7 +175,7 @@ function workspace() {
 describe("event snapshot publication", () => {
   const dir = "src/__fixtures__/events";
   const previous = { retrievedAt: "2025-01-01", rows: [["2024-12-31", 3, 3, 1]] };
-  function refresh(badSymbol: string, close: (number | null)[], days = [1, 2]) {
+  function refresh(badSymbol: string, close: (number | null)[], days = [1, 2], hour = 18, tail?: number[]) {
     const f = workspace();
     const instruments = ["SPY", "QQQ", "^IXIC", "RSP", "BTC-USD", "SMH"].map((symbol) => ({
       symbol, benchmark: symbol === "SMH" ? "SPY" : null, kind: symbol === "BTC-USD" ? "crypto" : "etf",
@@ -188,15 +188,16 @@ describe("event snapshot publication", () => {
     // request leaves the process and the real snapshot is never opened.
     const mock = `
       globalThis.Date = class extends Date {
-        constructor(...args) { super(...(args.length ? args : ["2025-01-03T18:00:00Z"])); }
+        constructor(...args) { super(...(args.length ? args : ["2025-01-03T${String(hour).padStart(2, "0")}:00:00Z"])); }
       };
       globalThis.setTimeout = (fn) => fn();
       globalThis.fetch = async (url) => {
         if (!url.includes('/chart/')) throw Error('offline');
         const symbol = decodeURIComponent(new URL(url).pathname.split('/').at(-1));
         const bad = symbol === ${JSON.stringify(badSymbol)};
-        const timestamp = (bad ? ${JSON.stringify(days)} : [1,2]).map(d => Date.UTC(2025,0,d,12)/1000);
-        const quote = [{ close: bad ? ${JSON.stringify(close)} : [1,2] }];
+        const recent = bad && new URL(url).searchParams.has("period2") && ${JSON.stringify(tail ?? null)};
+        const timestamp = (recent ? recent.map((_, i) => i + 1) : bad ? ${JSON.stringify(days)} : [1,2]).map(d => Date.UTC(2025,0,d, symbol === "BTC-USD" ? 0 : 12)/1000);
+        const quote = [{ close: recent || (bad ? ${JSON.stringify(close)} : [1,2]) }];
         return Response.json({chart:{result:[{timestamp, indicators:{quote, adjclose:[{adjclose:quote[0].close}]}}]}});
       };
     `;
@@ -218,6 +219,29 @@ describe("event snapshot publication", () => {
     expect(f.read(`${dir}/manifest.json`)).toEqual({ status: "old" });
     expect(f.read(`${dir}/prices.json`)).toEqual({ prices: { [symbol]: previous } });
     expect(f.read(`${dir}/fundamentals.json`)).toEqual({ fundamentals: { old: true } });
+  });
+
+  it("fills a lagging crypto history from a matching UTC window and drops the still-open day", () => {
+    const f = refresh("BTC-USD", [1], [1], 4, [1, 2, 999]);
+    expect(f.result.status, f.result.stderr).toBe(0);
+    expect(f.read(`${dir}/prices.json`).prices["BTC-USD"].rows).toEqual([["2025-01-01", 1, 1, 0], ["2025-01-02", 2, 2, 0]]);
+    expect(f.read(`${dir}/manifest.json`).status).toBe("ok");
+  });
+
+  it("marks the published cutoff as delayed when both queries lag before 06:00 UTC", () => {
+    const f = refresh("BTC-USD", [1], [1], 4, [1]);
+    expect(f.result.status, f.result.stderr).toBe(0);
+    expect(f.read(`${dir}/manifest.json`).status).toBe("partial");
+    expect(f.read(`${dir}/prices.json`).prices["BTC-USD"]).toMatchObject({ publicationDelayed: true, rows: [["2025-01-01", 1, 1, 0]] });
+    const late = refresh("BTC-USD", [1], [1], 6, [1]);
+    expect(late.result.status).toBe(1);
+  });
+
+  it("cannot splice incompatible vendor histories at rollover", () => {
+    const f = refresh("BTC-USD", [1], [1], 4, [3, 2]);
+    expect(f.result.status).toBe(1);
+    expect(f.result.stderr).toContain("disagree at the overlap");
+    expect(f.read(`${dir}/manifest.json`)).toEqual({ status: "old" });
   });
 
   it("rejects stale crypto bars even when the last date has advanced", () => {

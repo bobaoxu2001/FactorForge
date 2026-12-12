@@ -20,7 +20,7 @@ describe("Weekly market closes", () => {
     expect(nvda.getByText("+1.56%")).toBeVisible();
     expect(nvda.getByText("-8.13%")).toBeVisible();
     expect(screen.getByText(/unadjusted price changes/)).toHaveTextContent("exclude dividends and other distributions");
-    expect(screen.getByText(/static edition/)).toHaveTextContent("separate from the older strategy data and paper ledger");
+    expect(screen.getByText(/static edition/)).toHaveTextContent("separate from the strategy data and paper ledger");
   });
 
   it("links all 40 named symbols to their individual histories and checks six valid closes per symbol", () => {

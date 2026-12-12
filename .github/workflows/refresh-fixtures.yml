@@ -25,7 +25,11 @@ on:
   # Generated fixtures never include this file, so merging them cannot loop.
   push:
     branches: [main]
-    paths: ["src/data/updates/weekly-closes.json"]
+    paths:
+      - "src/data/updates/weekly-closes.json"
+      - "scripts/build-event-snapshot.mjs"
+      - "scripts/build-fixture.mjs"
+      - "scripts/build-fundamentals-fixture.mjs"
   schedule:
     # Mondays 05:00 UTC — pre-US-market, after a full trading week.
     - cron: "0 5 * * 1"
