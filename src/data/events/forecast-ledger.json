@@ -3334,5 +3334,569 @@
   },
   "prevHash": "25eac2ef7160b4ca5a6106bdc4f2e1eb8b592f328cb41b9211a6db100bebb5fc",
   "hash": "6a232b685e18f67165bc5567198ce8684b73c84dade593f63843727595d580ba"
+ },
+ {
+  "id": "F-2026-12-14-QQQ-5",
+  "instrument": "QQQ",
+  "benchmark": null,
+  "horizon": 5,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-AI-SELLOFF-2026-11-05",
+  "thesisId": "T-AI-2",
+  "costBps": 5,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.5439560439560439,
+   "center": 0,
+   "interval": [
+    -0.06322064250455095,
+    0.06748722844787713
+   ],
+   "relInterval": null,
+   "sigmaDaily": 0.022789877206045212,
+   "observations": 500
+  },
+  "prevHash": "6a232b685e18f67165bc5567198ce8684b73c84dade593f63843727595d580ba",
+  "hash": "dac5b104b55920420dbece75dfdf71fdb4ec58717a68c68d777f562a920a81d2"
+ },
+ {
+  "id": "F-2026-12-14-QQQ-20",
+  "instrument": "QQQ",
+  "benchmark": null,
+  "horizon": 20,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-AI-SELLOFF-2026-11-05",
+  "thesisId": "T-AI-2",
+  "costBps": 5,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.5856873822975518,
+   "center": 0,
+   "interval": [
+    -0.12244443537041372,
+    0.13952898289933025
+   ],
+   "relInterval": null,
+   "sigmaDaily": 0.022789877206045212,
+   "observations": 500
+  },
+  "prevHash": "dac5b104b55920420dbece75dfdf71fdb4ec58717a68c68d777f562a920a81d2",
+  "hash": "f37c92e1a370ba53bdbe1551877399bb6d767490bc0025657f5ca4b0a61ab6de"
+ },
+ {
+  "id": "F-2026-12-14-SMH-5",
+  "instrument": "SMH",
+  "benchmark": "SPY",
+  "horizon": 5,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-AI-SELLOFF-2026-11-05",
+  "thesisId": "T-AI-2",
+  "costBps": 5,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.5732600732600732,
+   "center": 0,
+   "interval": [
+    -0.12432042352863726,
+    0.14197022160731287
+   ],
+   "relInterval": [
+    -0.09198249902017419,
+    0.10130035921214908
+   ],
+   "sigmaDaily": 0.0463265452816497,
+   "observations": 500
+  },
+  "prevHash": "f37c92e1a370ba53bdbe1551877399bb6d767490bc0025657f5ca4b0a61ab6de",
+  "hash": "36ef80bbf1e99d465e2f7677e9cf508dfd260b4c0e2bf17bbb43bee30796df0b"
+ },
+ {
+  "id": "F-2026-12-14-SMH-20",
+  "instrument": "SMH",
+  "benchmark": "SPY",
+  "horizon": 20,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-AI-SELLOFF-2026-11-05",
+  "thesisId": "T-AI-2",
+  "costBps": 5,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.6139359698681732,
+   "center": 0,
+   "interval": [
+    -0.2331852793509348,
+    0.30409598703785545
+   ],
+   "relInterval": [
+    -0.175504217914352,
+    0.21286248120080842
+   ],
+   "sigmaDaily": 0.0463265452816497,
+   "observations": 500
+  },
+  "prevHash": "36ef80bbf1e99d465e2f7677e9cf508dfd260b4c0e2bf17bbb43bee30796df0b",
+  "hash": "23b5a90755eed731aa37b8ad30e6d94fd92639ba6e0d3eb151b69d219fe41832"
+ },
+ {
+  "id": "F-2026-12-14-NVDA-5",
+  "instrument": "NVDA",
+  "benchmark": "QQQ",
+  "horizon": 5,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-AI-SELLOFF-2026-11-05",
+  "thesisId": "T-AI-2",
+  "costBps": 10,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.5439560439560439,
+   "center": 0,
+   "interval": [
+    -0.1609425515945575,
+    0.1918135068110236
+   ],
+   "relInterval": [
+    -0.11783917142409184,
+    0.13358014503355609
+   ],
+   "sigmaDaily": 0.06123460091808672,
+   "observations": 500
+  },
+  "prevHash": "23b5a90755eed731aa37b8ad30e6d94fd92639ba6e0d3eb151b69d219fe41832",
+  "hash": "cccba7abe3fc0edd333fd4503842bb3cfd9f7880e7bc0f93b60729a8a7ed8ed2"
+ },
+ {
+  "id": "F-2026-12-14-NVDA-20",
+  "instrument": "NVDA",
+  "benchmark": "QQQ",
+  "horizon": 20,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-AI-SELLOFF-2026-11-05",
+  "thesisId": "T-AI-2",
+  "costBps": 10,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.551789077212806,
+   "center": 0,
+   "interval": [
+    -0.2959825982753481,
+    0.4204194350171899
+   ],
+   "relInterval": [
+    -0.22179227252626732,
+    0.2850039452142983
+   ],
+   "sigmaDaily": 0.06123460091808672,
+   "observations": 500
+  },
+  "prevHash": "cccba7abe3fc0edd333fd4503842bb3cfd9f7880e7bc0f93b60729a8a7ed8ed2",
+  "hash": "3ae5809eec04b8e535ab2560adecb707cfac808326816ee0fdad6c482cd2b0f9"
+ },
+ {
+  "id": "F-2026-12-14-VRT-5",
+  "instrument": "VRT",
+  "benchmark": "SPY",
+  "horizon": 5,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-AI-SELLOFF-2026-11-05",
+  "thesisId": "T-AI-2",
+  "costBps": 10,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.5457875457875457,
+   "center": 0,
+   "interval": [
+    -0.15334310718883626,
+    0.1811159969178182
+   ],
+   "relInterval": [
+    -0.1263528019852317,
+    0.14462680390018923
+   ],
+   "sigmaDaily": 0.05808823151022093,
+   "observations": 500
+  },
+  "prevHash": "3ae5809eec04b8e535ab2560adecb707cfac808326816ee0fdad6c482cd2b0f9",
+  "hash": "de0641d2c5bf53666dcbcc096fbef737b970efe58c359ca1f64f8c2b98fc5923"
+ },
+ {
+  "id": "F-2026-12-14-VRT-20",
+  "instrument": "VRT",
+  "benchmark": "SPY",
+  "horizon": 20,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-AI-SELLOFF-2026-11-05",
+  "thesisId": "T-AI-2",
+  "costBps": 10,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.5216572504708098,
+   "center": 0,
+   "interval": [
+    -0.2831721058553456,
+    0.3950349981751715
+   ],
+   "relInterval": [
+    -0.23674057340094423,
+    0.3101705202067624
+   ],
+   "sigmaDaily": 0.05808823151022093,
+   "observations": 500
+  },
+  "prevHash": "de0641d2c5bf53666dcbcc096fbef737b970efe58c359ca1f64f8c2b98fc5923",
+  "hash": "f3116e56b8d14c11db655b0fc26f9ce7f639bcbe9bc76c0b346a771943c95725"
+ },
+ {
+  "id": "F-2026-12-14-CEG-5",
+  "instrument": "CEG",
+  "benchmark": "SPY",
+  "horizon": 5,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-AI-SELLOFF-2026-11-05",
+  "thesisId": "T-AI-2",
+  "costBps": 10,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.521978021978022,
+   "center": 0,
+   "interval": [
+    -0.09827021994516283,
+    0.10897967674882247
+   ],
+   "relInterval": [
+    -0.08315639855754786,
+    0.09069856453894576
+   ],
+   "sigmaDaily": 0.03609682715972753,
+   "observations": 500
+  },
+  "prevHash": "f3116e56b8d14c11db655b0fc26f9ce7f639bcbe9bc76c0b346a771943c95725",
+  "hash": "9f80062764e1483937a0a8d1ae2873f1fe97ef5faf83d94daae91482d628ebda"
+ },
+ {
+  "id": "F-2026-12-14-CEG-20",
+  "instrument": "CEG",
+  "benchmark": "SPY",
+  "horizon": 20,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-AI-SELLOFF-2026-11-05",
+  "thesisId": "T-AI-2",
+  "costBps": 10,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.5103578154425612,
+   "center": 0,
+   "interval": [
+    -0.1868834037622551,
+    0.22983592344192272
+   ],
+   "relInterval": [
+    -0.1593978104940339,
+    0.18962335868731706
+   ],
+   "sigmaDaily": 0.03609682715972753,
+   "observations": 500
+  },
+  "prevHash": "9f80062764e1483937a0a8d1ae2873f1fe97ef5faf83d94daae91482d628ebda",
+  "hash": "f032767887f199605d64b7b9058a961b5df376b871cb8705b3b1669b93a1129f"
+ },
+ {
+  "id": "F-2026-12-13-BTC-USD-5",
+  "instrument": "BTC-USD",
+  "benchmark": null,
+  "horizon": 5,
+  "informationCutoff": "2026-12-13",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-13",
+  "calendar": "crypto-utc",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-BINANCE-2026-10-29",
+  "thesisId": "T-BNB-2",
+  "costBps": 20,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.4432234432234432,
+   "center": 0,
+   "interval": [
+    -0.1259429545258378,
+    0.14409008562766723
+   ],
+   "relInterval": null,
+   "sigmaDaily": 0.04697373163811318,
+   "observations": 500
+  },
+  "prevHash": "f032767887f199605d64b7b9058a961b5df376b871cb8705b3b1669b93a1129f",
+  "hash": "b3a7827fafa8f06ee8189eaf77ddaa323b10215bfb1bf98db808a74509ffbfcd"
+ },
+ {
+  "id": "F-2026-12-13-BTC-USD-20",
+  "instrument": "BTC-USD",
+  "benchmark": null,
+  "horizon": 20,
+  "informationCutoff": "2026-12-13",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-13",
+  "calendar": "crypto-utc",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-BINANCE-2026-10-29",
+  "thesisId": "T-BNB-2",
+  "costBps": 20,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.4048964218455744,
+   "center": 0,
+   "interval": [
+    -0.23602428125697839,
+    0.3089421240315229
+   ],
+   "relInterval": null,
+   "sigmaDaily": 0.04697373163811318,
+   "observations": 500
+  },
+  "prevHash": "b3a7827fafa8f06ee8189eaf77ddaa323b10215bfb1bf98db808a74509ffbfcd",
+  "hash": "802fd2d57f9ee5e6e2afe3568f90dda5511044991da09e5b0201f7887e364aa8"
+ },
+ {
+  "id": "F-2026-12-14-COIN-5",
+  "instrument": "COIN",
+  "benchmark": "QQQ",
+  "horizon": 5,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-BINANCE-2026-10-29",
+  "thesisId": "T-BNB-2",
+  "costBps": 10,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.42124542124542125,
+   "center": 0,
+   "interval": [
+    -0.13936560206790694,
+    0.16193357179630574
+   ],
+   "relInterval": [
+    -0.12004498571903044,
+    0.13642173039620875
+   ],
+   "sigmaDaily": 0.052374226110624644,
+   "observations": 500
+  },
+  "prevHash": "802fd2d57f9ee5e6e2afe3568f90dda5511044991da09e5b0201f7887e364aa8",
+  "hash": "d15a44a91c543eba146a4ab3aa2732ebc910a3c777cbb70ea88c4f4a39d0a9d9"
+ },
+ {
+  "id": "F-2026-12-14-COIN-20",
+  "instrument": "COIN",
+  "benchmark": "QQQ",
+  "horizon": 20,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-BINANCE-2026-10-29",
+  "thesisId": "T-BNB-2",
+  "costBps": 10,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.423728813559322,
+   "center": 0,
+   "interval": [
+    -0.25930843309606355,
+    0.3500896252673207
+   ],
+   "relInterval": [
+    -0.22567917284177863,
+    0.2914543493167132
+   ],
+   "sigmaDaily": 0.052374226110624644,
+   "observations": 500
+  },
+  "prevHash": "d15a44a91c543eba146a4ab3aa2732ebc910a3c777cbb70ea88c4f4a39d0a9d9",
+  "hash": "af67d91c3e6f1700e60f160a068c376e549ecc788d3db814b0f07dc31e1b97ff"
+ },
+ {
+  "id": "F-2026-12-14-CIBR-5",
+  "instrument": "CIBR",
+  "benchmark": "QQQ",
+  "horizon": 5,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-BINANCE-2026-10-29",
+  "thesisId": "T-BNB-2",
+  "costBps": 5,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.5512820512820513,
+   "center": 0,
+   "interval": [
+    -0.0825413970291875,
+    0.08996743478333635
+   ],
+   "relInterval": [
+    -0.06596834669366747,
+    0.07062752794313698
+   ],
+   "sigmaDaily": 0.030062369019055533,
+   "observations": 500
+  },
+  "prevHash": "af67d91c3e6f1700e60f160a068c376e549ecc788d3db814b0f07dc31e1b97ff",
+  "hash": "cb449d11ee064b86ae632e67402640640297ee281b4f7cea64bec11011eacc3d"
+ },
+ {
+  "id": "F-2026-12-14-CIBR-20",
+  "instrument": "CIBR",
+  "benchmark": "QQQ",
+  "horizon": 20,
+  "informationCutoff": "2026-12-14",
+  "directionValidated": false,
+  "createdAt": "2026-12-14T21:59:22.914Z",
+  "dataAsOf": "2026-12-14",
+  "calendar": "us-equity",
+  "modelVersion": "ewma-interval-v2",
+  "origin": "live",
+  "eventId": "EV-BINANCE-2026-10-29",
+  "thesisId": "T-BNB-2",
+  "costBps": 5,
+  "prediction": {
+   "status": "OK",
+   "reason": null,
+   "direction": "ABSTAIN",
+   "directionReason": "No directional skill shown out of sample at this horizon; the range is the forecast.",
+   "pUp": 0.5480225988700564,
+   "center": 0,
+   "interval": [
+    -0.15826971183484506,
+    0.18802900888816665
+   ],
+   "relInterval": [
+    -0.1275848706218391,
+    0.14624330358963267
+   ],
+   "sigmaDaily": 0.030062369019055533,
+   "observations": 500
+  },
+  "prevHash": "cb449d11ee064b86ae632e67402640640297ee281b4f7cea64bec11011eacc3d",
+  "hash": "6c439f09591de442da1bd9710614c4f565cfc3f8b8702e06b928ae51886f1007"
  }
 ]
