@@ -64,5 +64,9 @@
     "eslint-plugin-jsx-a11y": {
       "eslint": "$eslint"
     }
+  },
+  "allowScripts": {
+    "better-sqlite3@13.2.0": true,
+    "fsevents": false
   }
 }
