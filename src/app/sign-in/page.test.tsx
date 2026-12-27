@@ -1,17 +1,9 @@
+import "@/test/mockFormHooks";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/persistence/db", () => ({ isPersistenceAvailable: vi.fn() }));
 vi.mock("@/lib/auth/actions", () => ({ signInAction: vi.fn() }));
-// react-dom's form hooks are provided by Next's bundler, not plain jsdom.
-vi.mock("react-dom", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react-dom")>();
-  return {
-    ...actual,
-    useFormState: (action: unknown, initial: unknown) => [initial, action],
-    useFormStatus: () => ({ pending: false }),
-  };
-});
 
 import { isPersistenceAvailable } from "@/lib/persistence/db";
 import SignInPage from "./page";

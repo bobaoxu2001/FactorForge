@@ -27,10 +27,8 @@ function emit(entry: LogEntry): void {
   if (process.env.NODE_ENV === "test") return;
   const line = JSON.stringify(entry);
   if (entry.level === "error") {
-    // eslint-disable-next-line no-console
     console.error(line);
   } else {
-    // eslint-disable-next-line no-console
     console.log(line);
   }
 }

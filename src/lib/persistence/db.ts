@@ -92,7 +92,6 @@ export function getDb(): DatabaseInstance | null {
   } catch (error) {
     initFailed = true;
     if (process.env.NODE_ENV !== "test") {
-      // eslint-disable-next-line no-console
       console.warn("[persistence] SQLite unavailable, running without cache:", error instanceof Error ? error.message : error);
     }
     return null;

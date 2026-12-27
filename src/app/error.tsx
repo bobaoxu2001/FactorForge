@@ -12,7 +12,6 @@ export default function ErrorPage({
   useEffect(() => {
     // Surface the real error in the browser console / monitoring, but never in
     // the rendered UI — message text can leak file paths, SQL, or provider keys.
-    // eslint-disable-next-line no-console
     console.error("[error-boundary]", error);
   }, [error]);
 

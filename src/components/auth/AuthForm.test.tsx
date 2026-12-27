@@ -1,17 +1,7 @@
+import "@/test/mockFormHooks";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { AuthFormState } from "@/lib/auth/actions";
-
-// `useFormState`/`useFormStatus` are supplied by Next's bundler at runtime and
-// aren't exported by react-dom under plain jsdom. Stub them so the form renders.
-vi.mock("react-dom", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react-dom")>();
-  return {
-    ...actual,
-    useFormState: (action: unknown, initial: unknown) => [initial, action],
-    useFormStatus: () => ({ pending: false }),
-  };
-});
 
 import AuthForm from "./AuthForm";
 
@@ -24,6 +14,7 @@ const noopAction = async (_state: AuthFormState, _data: FormData): Promise<AuthF
 describe("AuthForm", () => {
   it("renders the real credential form when persistence is available (sign-up)", () => {
     const { container } = render(<AuthForm mode="sign-up" action={noopAction} />);
+    expect(container.querySelector("form")).toHaveAttribute("action", "/__test__/auth");
     expect(screen.getByRole("button", { name: /Create account/i })).toBeInTheDocument();
     expect(container.querySelector('input[name="username"]')).not.toBeNull();
     expect(container.querySelector('input[name="password"]')).not.toBeNull();
