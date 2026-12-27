@@ -107,6 +107,8 @@ jobs:
 
       - name: Build
         if: steps.diff.outputs.changed == 'true'
+        env:
+          FACTORFORGE_SNAPSHOT_ONLY: "1"
         run: npm run build
 
       - name: Verify standalone release

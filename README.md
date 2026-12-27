@@ -492,10 +492,12 @@ Quality checks (the same set CI runs):
 npm run lint
 npm run typecheck
 npm test
-npm run build
+FACTORFORGE_SNAPSHOT_ONLY=1 npm run build
 npm run release:check
 npm run release:smoke
 ```
+
+The CI build uses the committed three-year price history and dated fundamentals. The flag applies only to market reads during that command. Fixture refresh commands still use their configured sources, and ordinary builds and deployments retain live providers. A symbol or range outside the price archive gets a labeled synthetic series. Live fundamentals requests share a deadline. A failed request serves the dated snapshot for five minutes or longer if the provider requests a longer retry window. Successful live results are cached for six hours.
 
 Refresh the research snapshot (SEC EDGAR + FRED + prices). SEC requires a contact User-Agent; it is used only for the requests and never written to disk:
 

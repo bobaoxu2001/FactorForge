@@ -29,6 +29,11 @@ export async function getHistoricalPrices(
   signal?: AbortSignal,
 ): Promise<HistoricalPriceResult> {
   const normalized = symbol.trim().toUpperCase();
+  if (process.env.FACTORFORGE_SNAPSHOT_ONLY === "1") {
+    const reason = "Live requests disabled by snapshot mode.";
+    const archived = range === "3y" ? snapshotForSymbol(normalized, reason) : undefined;
+    return archived ?? buildFallbackPrices(normalized, range, `${reason} No matching archive. Using synthetic bars.`);
+  }
   const result = await fetchHistoricalPricesComposite(normalized, range, signal);
   if (result.isFallback) {
     return range === "3y" ? snapshotForSymbol(normalized, "Live providers were unavailable.") ?? result : result;
@@ -54,8 +59,9 @@ function liveDataWaitMs(): number {
 
 export async function getWatchlistPrices(range: PriceRange = "3y") {
   const concurrency = fetchConcurrency();
-  const waitMs = range === "3y" ? liveDataWaitMs() : 0;
-  const cacheKey = `${range}::${concurrency}::${waitMs}`;
+  const snapshots = process.env.FACTORFORGE_SNAPSHOT_ONLY === "1";
+  const waitMs = range === "3y" && !snapshots ? liveDataWaitMs() : 0;
+  const cacheKey = `${range}::${concurrency}::${waitMs}::${snapshots}`;
   const now = Date.now();
   const cached = watchlistPriceCache.get(cacheKey);
   if (cached && cached.expiresAt > now) return cached.promise;

@@ -102,7 +102,8 @@ const datasetCache = globalDatasetCache[datasetCacheKey] ?? new Map<string, Cach
 globalDatasetCache[datasetCacheKey] = datasetCache;
 
 export async function getResearchDataset(options: ResearchDatasetOptions = {}): Promise<ResearchDataset> {
-  const cacheKey = options.paperLedger ? "3y::paper-ledger" : "3y::default";
+  const mode = process.env.FACTORFORGE_SNAPSHOT_ONLY === "1" ? "snapshot" : "auto";
+  const cacheKey = `3y::${options.paperLedger ? "paper-ledger" : "default"}::${mode}`;
   const now = Date.now();
   const cached = datasetCache.get(cacheKey);
   if (cached && cached.expiresAt > now) return cached.promise;
