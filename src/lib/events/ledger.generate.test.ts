@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import forecastLedger from "@/data/events/forecast-ledger.json";
@@ -12,10 +13,8 @@ import { barCloseInstant } from "./time";
 import { ALL_THESES, EVALUATED_SYMBOLS, benchmarkOf, instrumentKindCost, series, thesisContentHash } from "./view";
 
 /**
- * Ledger writer. Skipped in normal test runs; `npm run events:forecast` sets
- * EVENTS_WRITE_LEDGER=1 to append any planned forecast or thesis not yet in
- * the ledgers. It only ever appends: existing records are left byte-for-byte
- * alone, and the chain is verified before and after.
+ * The normal suite exercises the writer on temporary ledgers. Only
+ * `npm run events:forecast` opts into appending to the checked-in ledgers.
  *
  * It runs under Vitest so it can use the typed domain code without adding a
  * TypeScript runner to the project.
@@ -52,10 +51,12 @@ function directionGate(cutoff: string): Map<string, boolean> {
   return gate;
 }
 
-describe.skipIf(!WRITE)("ledger writer", () => {
-  it("appends planned forecasts and new theses", () => {
+describe("ledger writer", () => {
+  function generate(directory: string) {
+    const forecastPath = path.join(directory, "forecast-ledger.json");
+    const thesisPath = path.join(directory, "thesis-ledger.json");
     const now = new Date();
-    const forecasts = [...(forecastLedger as unknown as ForecastRecord[])];
+    const forecasts: ForecastRecord[] = JSON.parse(readFileSync(forecastPath, "utf8"));
     expect(verifyChain(forecasts).ok).toBe(true);
     const have = new Set(forecasts.map((f) => f.id));
 
@@ -95,15 +96,51 @@ describe.skipIf(!WRITE)("ledger writer", () => {
       }
     }
     expect(verifyChain(forecasts).ok).toBe(true);
-    writeFileSync(path.join(process.cwd(), "src/data/events/forecast-ledger.json"), `${JSON.stringify(forecasts, null, 1)}\n`);
 
-    const theses = [...(thesisLedger as unknown as Array<{ id: string; recordedAt: string; contentHash: string; hash: string; prevHash: string }>)];
+    const theses: typeof thesisLedger = JSON.parse(readFileSync(thesisPath, "utf8"));
     expect(verifyChain(theses).ok).toBe(true);
     for (const t of ALL_THESES) {
       if (theses.some((x) => x.id === t.id)) continue;
       theses.push(appendRecord(theses, { id: t.id, recordedAt: now.toISOString(), contentHash: thesisContentHash(t) }) as (typeof theses)[number]);
     }
     expect(verifyChain(theses).ok).toBe(true);
-    writeFileSync(path.join(process.cwd(), "src/data/events/thesis-ledger.json"), `${JSON.stringify(theses, null, 1)}\n`);
+    writeFileSync(forecastPath, `${JSON.stringify(forecasts, null, 1)}\n`);
+    writeFileSync(thesisPath, `${JSON.stringify(theses, null, 1)}\n`);
+  }
+
+  it("appends planned forecasts and new theses", () => {
+    if (WRITE) {
+      generate(path.join(process.cwd(), "src/data/events"));
+      return;
+    }
+
+    const directory = mkdtempSync(path.join(tmpdir(), "factorforge-ledger-"));
+    try {
+      // Even when all plans are already recorded, replay from a valid prefix
+      // so the suite exercises both append paths and predecessor preservation.
+      const seeds = [
+        ["forecast-ledger.json", forecastLedger],
+        ["thesis-ledger.json", thesisLedger],
+      ] as const;
+      for (const [name, records] of seeds) {
+        expect(verifyChain(records).ok).toBe(true);
+        writeFileSync(path.join(directory, name), JSON.stringify(records.slice(0, 1)));
+      }
+      generate(directory);
+      const snapshots = seeds.map(([name, records]) => {
+        const bytes = readFileSync(path.join(directory, name), "utf8");
+        const updated = JSON.parse(bytes);
+        expect(updated.length).toBeGreaterThan(1);
+        expect(updated[0]).toEqual(records[0]);
+        expect(verifyChain(updated).ok).toBe(true);
+        return bytes;
+      });
+      generate(directory);
+      seeds.forEach(([name], index) => {
+        expect(readFileSync(path.join(directory, name), "utf8")).toBe(snapshots[index]);
+      });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   }, 120_000);
 });

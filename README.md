@@ -599,7 +599,7 @@ Security notes:
 
 ## Testing
 
-Run `npm test` for the Vitest and jsdom suites. The separate ledger writer runs only through `npm run events:forecast` and modifies the event ledgers. Vitest database connections use in-memory SQLite so the suites leave developer accounts, ledgers and caches alone.
+Run `npm test` for the Vitest and jsdom suites. The ledger writer appends to temporary ledgers and checks chain integrity and idempotence. Only `npm run events:forecast` writes to the checked-in event ledgers. Vitest database connections use in-memory SQLite so the suites leave developer accounts, ledgers and caches alone.
 
 After the build, `npm run release:smoke` exercises a disposable copy of the standalone package with provider fetches disabled, a temporary session key and isolated SQLite storage. It checks public pages, metadata, anchor targets, research citations, strategy comparisons, sample downloads and font files. It uses Next.js request handlers in process. Recheck those internal helpers when upgrading Next.js. Browser layout and real-provider checks are separate.
 

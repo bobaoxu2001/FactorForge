@@ -357,32 +357,37 @@ describe("verified refresh review", () => {
     temporaryRoots.push(root);
     const summary = path.join(root, "summary");
     writeFileSync(summary, "");
-    writeFileSync(path.join(root, "gh"), `#!/bin/sh
-case "$2" in
-  list)
-    if [ "$MODE" = error ]; then exit 2; fi
-    if [ "$MODE" = existing ]; then echo 44; fi ;;
-  edit) echo "edited $3" ;;
-  create)
-    case "$MODE" in
-      allowed) echo "created" ;;
-      blocked) echo "pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)" >&2; exit 1 ;;
-      *) echo "unrelated error" >&2; exit 1 ;;
-    esac ;;
-  *) exit 3 ;;
-esac
-`, { mode: 0o755 });
-    writeFileSync(path.join(root, "git"), `#!/bin/sh
-case "$*" in
-  "rev-parse HEAD^") echo base-sha ;;
-  "rev-parse HEAD") echo verified-sha ;;
-  *) exit 1 ;;
-esac
-`, { mode: 0o755 });
-    const result = spawnSync("bash", ["scripts/review-refresh.sh", branch, "Refresh", "Checks passed"], {
+    // Mock only in this child shell. Avoid spawning fresh executables for
+    // each command, and never fall through to the developer's gh or git.
+    const commands = path.join(root, "commands.bash");
+    writeFileSync(commands, `
+gh() {
+  case "$2" in
+    list)
+      if [ "$MODE" = error ]; then return 2; fi
+      if [ "$MODE" = existing ]; then echo 44; fi ;;
+    edit) echo "edited $3" ;;
+    create)
+      case "$MODE" in
+        allowed) echo "created" ;;
+        blocked) echo "pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)" >&2; return 1 ;;
+        *) echo "unrelated error" >&2; return 1 ;;
+      esac ;;
+    *) return 3 ;;
+  esac
+}
+git() {
+  case "$*" in
+    "rev-parse HEAD^") echo base-sha ;;
+    "rev-parse HEAD") echo verified-sha ;;
+    *) return 1 ;;
+  esac
+}
+`);
+    const result = spawnSync("/bin/bash", ["scripts/review-refresh.sh", branch, "Refresh", "Checks passed"], {
       encoding: "utf8",
       env: {
-        PATH: root + path.delimiter + process.env.PATH, MODE: mode, NODE_ENV: "test",
+        BASH_ENV: commands, PATH: root, MODE: mode, NODE_ENV: "test",
         GITHUB_SERVER_URL: "https://example.org", GITHUB_REPOSITORY: "owner/repo", GITHUB_STEP_SUMMARY: summary,
       },
     });
