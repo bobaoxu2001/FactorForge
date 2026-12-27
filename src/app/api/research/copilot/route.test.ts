@@ -19,6 +19,10 @@ describe("POST /api/research/copilot", () => {
     await resetRateLimits();
   });
 
+  it("rejects oversize envelopes before parsing", async () => {
+    expect((await call({ padding: "x".repeat(100_000) })).status).toBe(413);
+  });
+
   it("validates input", async () => {
     expect((await call({ projectId: "freight", task: "nope" })).status).toBe(400);
     expect((await call({ projectId: "nope", task: "question" })).status).toBe(404);

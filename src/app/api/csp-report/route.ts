@@ -1,3 +1,4 @@
+import { readBody } from "@/lib/http/readBody";
 import { NextResponse } from "next/server";
 import { createLogger } from "@/lib/observability/logger";
 
@@ -14,8 +15,8 @@ const MAX_BODY_BYTES = 16 * 1024;
 
 export async function POST(request: Request) {
   try {
-    const raw = await request.text();
-    if (raw.length > MAX_BODY_BYTES) {
+    const raw = await readBody(request, MAX_BODY_BYTES);
+    if (raw === null) {
       return new NextResponse(null, { status: 413 });
     }
     let parsed: unknown = raw;

@@ -1,3 +1,4 @@
+import { readBody } from "@/lib/http/readBody";
 import { NextResponse } from "next/server";
 import { callDeepseekJson, isDeepseekConfigured } from "@/lib/ai/deepseek";
 import {
@@ -61,7 +62,10 @@ function parseRequest(body: unknown): CopilotRequest | string {
 export async function POST(request: Request) {
   let body: unknown;
   try {
-    body = await request.json();
+    // Allow escaped JSON for the 12k-character note, plus request metadata.
+    const raw = await readBody(request, 96 * 1024);
+    if (raw === null) return NextResponse.json({ error: "Body too large." }, { status: 413 });
+    body = JSON.parse(raw);
   } catch {
     return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
   }
