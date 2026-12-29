@@ -69,6 +69,15 @@ describe("chooseBenchmark — type-aware benchmark selection", () => {
     expect(bench?.provider).toContain("equal-weight");
   });
 
+  it("omits an undefined return from the basket without diluting the other weights", () => {
+    const symbols: Record<string, HistoricalPriceResult> = { ...universe, MSFT: priceResult("MSFT", 0) };
+    const bench = chooseBenchmark("AAPL", symbols, { strategyType: "rotation", selfSymbol: "AAPL" })!;
+    expect(bench.symbol).toBe("EW-BASKET");
+    expect(bench.prices.map((p) => p.close)).toEqual(symbols.NVDA.prices.map((p, i) =>
+      100 * ((p.close / 400 + symbols.JPM.prices[i].close / 120) / 2),
+    ));
+  });
+
   it("marks a synthetic basket that includes demo prices as fallback", () => {
     const bench = chooseBenchmark("SPY", { ...universe, NVDA: { ...universe.NVDA, isFallback: true } }, { strategyType: "rotation", selfSymbol: "SPY" });
     expect(bench).toMatchObject({ symbol: "EW-BASKET", isFallback: true, status: "fallback" });

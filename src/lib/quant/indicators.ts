@@ -4,8 +4,11 @@ import type { MarketPrice } from "@/types/market";
 export function sma(values: number[], period: number): Array<number | null> {
   return values.map((_, index) => {
     if (index + 1 < period) return null;
-    const window = values.slice(index + 1 - period, index + 1);
-    return window.reduce((sum, value) => sum + value, 0) / period;
+    // Sum in date order so comparisons at a strategy threshold are identical
+    // to the original per-window reduction, without allocating an array per bar.
+    let sum = 0;
+    for (let i = index + 1 - period; i <= index; i++) sum += values[i];
+    return sum / period;
   });
 }
 
@@ -116,11 +119,24 @@ export function realizedVolatility(values: number[], period: number): Array<numb
   const changes = percentChange(values);
   return values.map((_, index) => {
     if (index + 1 < period) return null;
-    const window = changes.slice(index + 1 - period, index + 1).filter((value): value is number => value !== null);
-    if (window.length < period - 1) return null;
-    const mean = window.reduce((sum, value) => sum + value, 0) / window.length;
-    const variance = window.reduce((sum, value) => sum + (value - mean) ** 2, 0) / window.length;
-    return Math.sqrt(variance) * Math.sqrt(252);
+    const start = index + 1 - period;
+    let sum = 0;
+    let count = 0;
+    for (let i = start; i <= index; i++) {
+      const change = changes[i];
+      if (change === null) continue;
+      sum += change;
+      count++;
+    }
+    if (count < period - 1) return null;
+    // A second pass retains the original variance and rounding for flat series.
+    const mean = sum / count;
+    let squares = 0;
+    for (let i = start; i <= index; i++) {
+      const change = changes[i];
+      if (change !== null) squares += (change - mean) ** 2;
+    }
+    return Math.sqrt(squares / count) * Math.sqrt(252);
   });
 }
 

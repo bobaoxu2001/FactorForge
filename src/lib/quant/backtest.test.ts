@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { HistoricalPriceResult, MarketPrice } from "@/types/market";
 import type { StrategyDefinition } from "@/types/strategy";
-import { buildBacktestCacheKey } from "@/lib/persistence/backtestCache";
+import { buildBacktestCacheKey, getCacheCounters, resetCacheCounters } from "@/lib/persistence/backtestCache";
+import * as db from "@/lib/persistence/db";
+import { STRATEGY_CATALOG } from "@/data/strategyCatalog";
+import { runStrategyOnMarket, runStrategyOnMarketCached } from "./strategies";
 import { runLongOnlyBacktest } from "./backtest";
 
 const strategy: StrategyDefinition = {
@@ -136,6 +139,36 @@ function datedMarket(entries: [number, number][]) {
     date: `2024-01-${String(day).padStart(2, "0")}`, open: close, high: close, low: close, close, volume: 100,
   })));
 }
+
+it("avoids serializing price histories on read-only hosts without changing backtests", () => {
+  const target = datedMarket([[1, 100], [2, 110], [3, 115]]);
+  const serialize = vi.fn(() => []);
+  Object.defineProperty(target.prices, "toJSON", { value: serialize });
+  const available = vi.spyOn(db, "isPersistenceAvailable").mockReturnValue(false);
+  try {
+    for (const rule of STRATEGY_CATALOG) {
+      expect(runStrategyOnMarketCached(rule, target, null)).toEqual(runStrategyOnMarket(rule, target, null));
+    }
+    expect(serialize).not.toHaveBeenCalled();
+  } finally {
+    available.mockRestore();
+  }
+});
+
+it("keeps SQLite cache hits and refreshes timestamps when persistence is available", () => {
+  const target = datedMarket([[1, 100], [2, 110], [3, 115]]);
+  const refreshed = { ...target, updatedAt: "2024-01-04T00:00:00.000Z" };
+  resetCacheCounters();
+  try {
+    const rule = STRATEGY_CATALOG[0];
+    expect(runStrategyOnMarketCached(rule, target, null)).toEqual(runStrategyOnMarket(rule, target, null));
+    expect(runStrategyOnMarketCached(rule, refreshed, null)).toEqual(runStrategyOnMarket(rule, refreshed, null));
+    expect(getCacheCounters()).toMatchObject({ hits: 1, misses: 1, writes: 1, errors: 0 });
+  } finally {
+    db.closeDb();
+    resetCacheCounters();
+  }
+});
 
 describe("benchmark valuation on the strategy calendar", () => {
   const target = datedMarket([[3, 100], [5, 110], [6, 115], [8, 120]]);

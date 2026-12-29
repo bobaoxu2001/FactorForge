@@ -5,6 +5,7 @@ import type { HistoricalPriceResult, MarketPrice } from "@/types/market";
 import type { StrategyDefinition } from "@/types/strategy";
 import { atr, ema, percentChange, realizedVolatility, rollingHigh, rsi, sma, volumeMovingAverage } from "./indicators";
 import { runLongOnlyBacktest } from "./backtest";
+import { isPersistenceAvailable } from "@/lib/persistence/db";
 import {
   buildBacktestCacheKey,
   readBacktestFromCache,
@@ -18,27 +19,32 @@ interface SignalPlan {
 }
 
 export function buildSignalPlans(definition: StrategyDefinition, prices: MarketPrice[]): SignalPlan[] {
+  // A scan runs every strategy on every symbol. Compute only the indicator
+  // series each rule consumes, keeping the existing low-volatility fallback.
+  const vcp = definition.id === "vcp-tight-breakout";
+  const keltner = definition.id === "keltner-atr-breakout";
+  const rsiPullback = definition.id === "sma200-rsi-pullback";
+  const emaPullback = definition.id === "ema-trend-pullback";
+  const rotation = !vcp && !keltner && !rsiPullback && !emaPullback;
   const closes = prices.map((price) => price.close);
-  const highs = prices.map((price) => price.high);
-  const sma200 = sma(closes, 200);
-  const ema20 = ema(closes, 20);
-  const ema50 = ema(closes, 50);
-  const atr14 = atr(prices, 14);
-  const rsi14 = rsi(closes, 14);
-  const high60 = rollingHigh(highs, 60);
-  const volume20 = volumeMovingAverage(prices, 20);
-  const vol20 = realizedVolatility(closes, 20);
-  const vol60 = realizedVolatility(closes, 60);
-  const momentum = percentChange(closes, 60);
+  const sma200 = rotation ? [] : sma(closes, 200);
+  const ema20 = keltner || emaPullback ? ema(closes, 20) : [];
+  const ema50 = emaPullback ? ema(closes, 50) : [];
+  const atr14 = keltner ? atr(prices, 14) : [];
+  const rsi14 = rsiPullback ? rsi(closes, 14) : [];
+  const high60 = vcp ? rollingHigh(prices.map((price) => price.high), 60) : [];
+  const volume20 = vcp || keltner ? volumeMovingAverage(prices, 20) : [];
+  const vol20 = vcp ? realizedVolatility(closes, 20) : [];
+  const vol60 = vcp || rotation ? realizedVolatility(closes, 60) : [];
+  const momentum = rotation ? percentChange(closes, 60) : [];
 
   return prices.map((price, index) => {
     if (index < 200 && definition.id !== "lowvol-rotation-proxy") return { buy: false, reason: "warmup" };
     const close = price.close;
     const previousClose = prices[index - 1]?.close;
-    const previousRsi = rsi14[index - 1];
-    const sell = sma200[index] !== null && close < (sma200[index] ?? 0);
+    const sell = !rotation && sma200[index] !== null && close < (sma200[index] ?? 0);
 
-    if (definition.id === "vcp-tight-breakout") {
+    if (vcp) {
       const nearHigh = high60[index] !== null && close >= (high60[index] ?? 0) * 0.97;
       const contraction = vol20[index] !== null && vol60[index] !== null && (vol20[index] ?? 0) < (vol60[index] ?? 0) * 0.85;
       const volumeHealthy = volume20[index] !== null && price.volume > (volume20[index] ?? 0) * 0.75;
@@ -50,7 +56,7 @@ export function buildSignalPlans(definition: StrategyDefinition, prices: MarketP
       };
     }
 
-    if (definition.id === "keltner-atr-breakout") {
+    if (keltner) {
       const upper = ema20[index] !== null && atr14[index] !== null ? (ema20[index] ?? 0) + 1.5 * (atr14[index] ?? 0) : null;
       const trend = sma200[index] !== null && close > (sma200[index] ?? Infinity);
       const volumeConfirm = volume20[index] !== null && price.volume > (volume20[index] ?? 0);
@@ -61,7 +67,8 @@ export function buildSignalPlans(definition: StrategyDefinition, prices: MarketP
       };
     }
 
-    if (definition.id === "sma200-rsi-pullback") {
+    if (rsiPullback) {
+      const previousRsi = rsi14[index - 1];
       const trend = sma200[index] !== null && close > (sma200[index] ?? Infinity);
       const rebound = previousRsi !== null && rsi14[index] !== null && previousRsi < 38 && (rsi14[index] ?? 0) > previousRsi && (rsi14[index] ?? 0) < 55;
       return {
@@ -71,7 +78,7 @@ export function buildSignalPlans(definition: StrategyDefinition, prices: MarketP
       };
     }
 
-    if (definition.id === "ema-trend-pullback") {
+    if (emaPullback) {
       const trend = ema50[index] !== null && sma200[index] !== null && close > (ema50[index] ?? Infinity) && close > (sma200[index] ?? Infinity);
       const touched = prices[index - 1] && ema20[index - 1] !== null && prices[index - 1].low <= (ema20[index - 1] ?? 0) * 1.01;
       const reclaimed = ema20[index] !== null && close > (ema20[index] ?? Infinity);
@@ -105,6 +112,9 @@ export function runStrategyOnMarketCached(
   market: HistoricalPriceResult,
   benchmark: HistoricalPriceResult | null,
 ): BacktestResult {
+  // Read-only deployments cannot use SQLite. Avoid serializing thousands
+  // of bars for a cache key that can never yield a hit.
+  if (!isPersistenceAvailable()) return runStrategyOnMarket(definition, market, benchmark);
   const { cacheKey, fingerprint } = buildBacktestCacheKey({
     strategyId: definition.id,
     market,
@@ -186,36 +196,31 @@ function buildEqualWeightBasket(
   );
   if (constituents.length < 3) return null;
 
-  const closesBySymbol: Record<string, Map<string, number>> = {};
-  constituents.forEach((c) => {
-    const map = new Map<string, number>();
-    c.prices.forEach((p) => map.set(p.date, p.close));
-    closesBySymbol[c.symbol] = map;
+  const series = constituents.map(({ prices }) => {
+    const closes = new Map<string, number>();
+    for (const bar of prices) closes.set(bar.date, bar.close);
+    return closes;
   });
 
-  // Reuse the per-symbol price maps for the calendar intersection. Searching
-  // the full price array per date made every rotation benchmark quadratic.
   const calendar = constituents[0].prices
     .map((bar) => bar.date)
-    .filter((date) => constituents.every((c) => closesBySymbol[c.symbol].has(date)));
+    .filter((date) => series.every((closes) => closes.has(date)));
   if (calendar.length < 60) return null;
 
-  // Track first close per symbol so we equal-weight in return space.
-  const firstByDate: Record<string, number | null> = {};
-  constituents.forEach((c) => {
-    firstByDate[c.symbol] = closesBySymbol[c.symbol].get(calendar[0]) ?? null;
-  });
-
+  // Normalize at the shared start. Keep constituent order and skip the
+  // same undefined ratios without allocating two arrays per trading day.
+  const bases = series.map((closes) => closes.get(calendar[0]));
   const prices = calendar.map((date) => {
-    const ratios = constituents
-      .map((c) => {
-        const close = closesBySymbol[c.symbol].get(date);
-        const first = firstByDate[c.symbol];
-        if (close === undefined || first === null || first === 0) return null;
-        return close / first;
-      })
-      .filter((value): value is number => value !== null);
-    const indexValue = 100 * (ratios.reduce((sum, value) => sum + value, 0) / Math.max(ratios.length, 1));
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < series.length; i++) {
+      const base = bases[i];
+      const close = series[i].get(date);
+      if (close === undefined || base === undefined || base === 0) continue;
+      sum += close / base;
+      count++;
+    }
+    const indexValue = 100 * (sum / Math.max(count, 1));
     return {
       date,
       open: indexValue,
